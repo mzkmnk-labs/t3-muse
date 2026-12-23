@@ -82,7 +82,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Run t3a pending and accept an empty list as proof that the local WebSocket round trip works.
 
-- Finish verification with one harmless MCP read such as the project list before dispatching real work.
+- Finish verification with one harmless MCP read before dispatching real work. One page of `t3_project_list` is enough to verify connectivity. To check whether a project is registered, follow the pagination steps in the T3 Muse PM skill's Dispatch work section.
 
 - Once that read passes, write the day the user approved the sign-in and the token's expires_at into the record you keep across chats, as Keep the credentials current in T3 Muse PM describes, so day-to-day work starts with both clocks known.
 

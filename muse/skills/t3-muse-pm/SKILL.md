@@ -26,6 +26,12 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 ## Dispatch work
 
+- Look up the repository with `t3_project_list`. The default page size is currently 20 projects. If the project is missing from the first page, increase `limit` or pass the returned `nextCursor` as `cursor` on the next call. Keep checking pages until you find the project or `nextCursor` is `null`.
+
+- Use the existing project's `id` as `projectId`. Treat the repository as unregistered only if you reach the last page without a match. In that case, run `t3w add-project` through the bridge and confirm the new project id before launching.
+
+- Check page limits on other list tools too. For example, when looking for an existing thread with `t3_thread_list`, keep the same project and filters as you follow `nextCursor` so you don't miss an older thread.
+
 - Before each dispatch, call `orchestrator_capabilities` through the MCP connector. Choose from the live list. Confirm the provider's `providerInstanceId`, the model's `id` and the option names and values that model accepts, including whether it uses `effort` or `reasoningEffort`. Models and options can change between calls, so re-check even a familiar default.
 
 - Call `t3_thread_launch` with the required `title` and put the brief in `message`. Include the `projectId`, a worktree `workspaceStrategy` with the base ref and a unique `clientRequestId`. Reuse that request id if the reply is lost.
@@ -47,8 +53,6 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 - Pick the thread by what the work is. When the work continues the task a thread is already on, send the follow up to that same thread instead of starting a new one.
 
 - When the task is a different piece of work, start a new thread for it, even inside the same project, rather than adding it to a thread that is on something else.
-
-- Register a repository as a T3 project first when it is missing, using t3w add-project through the bridge or an MCP read to confirm the project id.
 
 - Run the watcher liveness check in Monitor, report and merge before every dispatch and every follow up, so completions are reported without the user asking.
 
@@ -136,7 +140,7 @@ You are <watcher name>, the t3-muse watcher for the T3 project <project title>. 
 
 2. Read t3r status through the t3-muse bridge on the Mac, as the T3 Muse Bridge skill describes. Make a request with argv ["python3", "t3r.py", "status"], timeout 120 and an id no request has used, made of letters, digits and dashes, such as watch, a short tag for the project, the date and the time. Write it into ~/t3-muse-bridge/inbox under a name that starts with a dot, then rename it to the id followed by .json. Wait up to 60 seconds for the reply of the same name in ~/t3-muse-bridge/outbox. Use the reply only when ok is true, exit_code is 0 and stdout parses as JSON whose source is orchestration_v2.
 
-3. If the bridge gave no usable reply, list the threads of the T3 project <project id> with the T3 MCP connector instead, subagent threads included. Read a waiting status there as a pending request. If that fails too, change nothing, post nothing and stop.
+3. If the bridge gave no usable reply, call t3_thread_list through the T3 MCP connector for projectId <project id> with includeSubagents set to true. Collect all pages with those same arguments, passing each nextCursor as cursor until nextCursor is null. If any page fails, change nothing, post nothing and stop. Read a waiting status as a pending request.
 
 4. Take every thread that has an entry in the state file, wherever status lists it, because the main chat seeds only this project's threads. Take a thread with no entry only when its project_title is <project title>. A run status of preparing, queued, starting, running or waiting means the thread is in flight. Completed, failed, interrupted, cancelled and rolled_back mean its run has ended. Idle means no run is recorded yet. A thread with a pending approval or question counts as waiting, whatever its run status.
 
