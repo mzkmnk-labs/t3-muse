@@ -94,7 +94,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 ## Optional Gadget notifications
 
-- Skip this section unless the user explicitly opts in. Keep the two-minute watcher, including its MCP checks for questions that the database can miss. Read docs/gadget-notifications.md in the repository for the configuration and limitations.
+- Skip this section unless the user explicitly opts in. Keep the two-minute watcher, including its MCP checks for questions that the database can miss. Read docs/gadget-notifications.md in the repository for the configuration and limitations. For a visual comparison of the two routes in Japanese, see docs/gadget-notifications.ja.svg.
 
 - Confirm the project and destination chat. Install matching bridge.py, notify.py and t3a.py versions. Verify `t3a pending` with the existing credential. The listener uses the same loopback WebSocket authentication, monitors ping/pong and reconnects automatically. Never copy the credential into notification settings.
 

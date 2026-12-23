@@ -7,6 +7,9 @@ waiting for the next watcher run. Notifications are off by default.
 
 ## Routes
 
+Compare polling and Gadget notifications in the Japanese diagram
+([SVG](gadget-notifications.ja.svg) · [PNG](gadget-notifications.ja.png)).
+
 | Direction | Default | With the prototype |
 | --- | --- | --- |
 | Muse → T3 | Launch, send and read via T3 Connect MCP. The paired Mac's file mailbox provides local status, pending requests, answer relay and the existing fallback tools. | Unchanged. Only a human decides an answer or approval. |

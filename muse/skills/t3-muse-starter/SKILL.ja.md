@@ -94,7 +94,7 @@
 
 ## 任意の Gadget 通知
 
-- ユーザーが明示的に希望した場合だけ進める。DB に現れない質問に備え、MCP の確認を含む 2 分ごとの watcher は残す。設定と制限はリポジトリの docs/gadget-notifications.ja.md で確認する。
+- ユーザーが明示的に希望した場合だけ進める。DB に現れない質問に備え、MCP の確認を含む 2 分ごとの watcher は残す。設定と制限はリポジトリの docs/gadget-notifications.ja.md で確認する。変更前後の経路は日本語の比較図 docs/gadget-notifications.ja.svg で確認できる。
 
 - プロジェクトと送信先のチャットを確認する。同じ版の bridge.py、notify.py、t3a.py を導入し、既存の認証情報で `t3a pending` が通ることを確認する。リスナーも同じ認証でループバック WebSocket に接続し、ping/pong を監視して自動再接続する。通知設定に認証情報をコピーしない。
 
