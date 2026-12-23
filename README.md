@@ -38,7 +38,7 @@ see [Manual setup](#manual-setup).
 
 ## Architecture
 
-![Architecture diagram. The user talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector custom.t3code to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads, and the watcher falls back to the thread list when the bridge read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac Studio through the paired device, and the mailbox returns result JSON to Muse. bridge.py polls the inbox and runs allowlisted commands only, on t3r.py, t3w.py and t3a.py. t3r.py opens the T3 Code state DB read-only, which the MCP cannot do, and the watcher fetches its status through the mailbox every two minutes. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job.](docs/architecture.svg)
+![Architecture diagram. The user talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector custom.t3code to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads. The watcher checks for pending questions over MCP every run and uses the thread list if the bridge status read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac Studio through the paired device, and the mailbox returns result JSON to Muse. bridge.py polls the inbox and runs allowlisted commands only, on t3r.py, t3w.py and t3a.py. t3r.py opens the T3 Code state DB read-only, which the MCP cannot do, and the watcher fetches its status through the mailbox every two minutes. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job.](docs/architecture.svg)
 
 The user talks to Muse, the product. Muse acts as PM and dispatches tasks
 to T3 Code over two paths.
@@ -48,8 +48,8 @@ to T3 Code over two paths.
 server (`/mcp`) → the T3 Code server. The relay uses HTTPS and OAuth
 (authorization code with dynamic registration), with a 30-day session and
 a mode cap. Starting, sending to, reading and listing threads go this way.
-The watcher uses the MCP thread list only as a fallback (see "Watching for
-completion" below).
+The watcher checks for pending questions over MCP every run. It uses
+the MCP thread list only if the bridge cannot supply current status.
 
 **Path 2: file mailbox bridge.** Muse → the file mailbox
 `~/t3-muse-bridge`, through the paired device → the bridge daemon (launchd,
@@ -89,19 +89,21 @@ gives the cron's prompt template and the state file's format.
   usual.
 - For a finished thread, the watcher takes the `branch` field from status
   and looks up the pull request for that branch on GitHub.
-- When the bridge read fails, or status reports the `legacy` source, the
-  watcher falls back to the MCP thread list. When both fail it stays
-  silent, so a transient error never becomes a false report.
-- When a thread of the project is waiting, the run also reads
-  `t3a pending` through the bridge and tracks each pending request by its
-  `request_id`, so a second approval in a thread that stays waiting is
-  reported too, with its summary. A run with no usable `t3a` reply, as
-  when the token has expired, falls back to the waiting counts in status.
-- A run counts as idle when nothing is active and nothing was reported.
-  After 15 consecutive idle runs, about 30 minutes, the watcher disables
-  itself, and Muse's next check turns it back on. A run that cannot
-  disable its own cron marks that in the state file and says so once, and
-  Muse's next check disables it in its place.
+- If the status read fails or returns the `legacy` source, the watcher
+  falls back to the MCP thread list. If both fail, it still checks pending
+  requests for saved threads without inferring a completion or failure.
+- Every run reads `t3a pending` and calls MCP `t3_pending_request` with
+  `action: list` for each watched thread, even when status shows no wait.
+  It reads each listed question with `action: read` and combines both
+  sources by `request_id` so each request is reported once.
+- If MCP is unavailable, the watcher uses the bridge and records
+  `mcp_fallback` in its state file. If `t3a` fails, it still uses MCP and
+  the waiting counts in status. Partial checks preserve reported IDs.
+- A run counts as idle when status is available, nothing is active and
+  nothing was reported. After 15 such runs in a row (about 30 minutes),
+  the watcher disables itself. Muse's next check turns it back on. If the
+  watcher cannot disable its cron, it records that in the state file and
+  says so once. Muse disables it at the next check.
 
 Key points:
 
@@ -121,10 +123,13 @@ Key points:
   `restart-bridge.sh`, which restarts only the bridge job. The bridge
   gains no `launchctl` rights.
 
-Development flow: branch → pull request → CI (GitHub Actions) →
-squash merge. Files under `.github/workflows/` are the one exception:
-the Muse GitHub App cannot push them, so they go through a dedicated
-PAT instead.
+After CI passes and the user approves the merge, Muse asks the T3 thread
+that opened the pull request to squash merge it. Muse never merges through
+its own GitHub access. The skills in this repository are authoritative.
+Sync installed copies from `main` after the changes merge.
+
+The Muse GitHub App cannot push files under `.github/workflows/`.
+Those pushes use a dedicated PAT.
 
 ## Layout
 
@@ -184,10 +189,11 @@ see `bridge/README.md`.
 
 ## Answering approvals and questions
 
-T3 Code's public MCP and CLI surface cannot answer runtime requests, so
-`t3a.py` uses the channel the app's own UI uses: the local server's
-orchestration WebSocket API, with a session token limited to
-`orchestration:read` and `orchestration:operate`.
+Muse can relay the user's answer to a question with MCP
+`t3_pending_request` (`action: respond`) or `t3a.py`. Only `t3a.py`
+can relay permission decisions. It uses the local server's orchestration
+WebSocket API with a session token limited to `orchestration:read` and
+`orchestration:operate`.
 
 ```sh
 python3 t3a.py issue-token                        # once; prints metadata only
@@ -210,10 +216,10 @@ promise, not a proof: the tool cannot see who decided, so the request
 stays in the bridge's `done/` folder for audit. `approve` grants that one
 request (T3's `accept`), never a session-wide or permanent permission.
 
-**Limits.** A request with several questions cannot be answered with one
-text and is refused with `MULTI_QUESTION`; answer those in the app. For a
-multi-select question, `answer` picks one option. Only `pending`'s
-`answerable: true` entries can be answered.
+**Bridge limits.** `t3a.py` can answer only entries marked
+`answerable: true`. It rejects requests with several questions
+(`MULTI_QUESTION`) and can select only one option per question. Use MCP
+for questions it supports or answer in the T3 Code app.
 
 **Token lifecycle.** The token lasts 90 days, and T3 Code then rejects it
 (`TOKEN_REJECTED`). `renew` replaces it through the bridge, and also works
