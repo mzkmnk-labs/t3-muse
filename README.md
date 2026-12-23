@@ -38,7 +38,7 @@ see [Manual setup](#manual-setup).
 
 ## Architecture
 
-![Architecture diagram. The user talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector custom.t3code to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads. The watcher checks for pending questions over MCP every run and uses the thread list if the bridge status read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac Studio through the paired device, and the mailbox returns result JSON to Muse. bridge.py polls the inbox and runs allowlisted commands only, on t3r.py, t3w.py and t3a.py. t3r.py opens the T3 Code state DB read-only, which the MCP cannot do, and the watcher fetches its status through the mailbox every two minutes. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job.](docs/architecture.svg)
+![Architecture diagram. The user talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector custom.t3code to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads. The watcher checks for pending questions over MCP every run and uses the thread list if the bridge status read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac Studio through the paired device, and the mailbox returns result JSON to Muse. bridge.py polls the inbox and runs allowlisted commands only, on t3r.py, t3w.py and t3a.py. t3r.py opens the T3 Code state DB read-only, which the MCP cannot do, and the watcher fetches its status through the mailbox every two minutes. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job. Optionally, notify.py reads the DB every five seconds and uses SSH to ask a paired Linux gadget to send only a state notice. Muse verifies via the bridge and MCP before reporting.](docs/architecture.svg)
 
 The user talks to Muse, the product. Muse acts as PM and dispatches tasks
 to T3 Code over two paths.
@@ -105,11 +105,17 @@ gives the cron's prompt template and the state file's format.
   watcher cannot disable its cron, it records that in the state file and
   says so once. Muse disables it at the next check.
 
+**Optional [Gadget notifications](docs/gadget-notifications.md).** Off by
+default. For one selected project the bridge checks the local DB about every
+five seconds. On a change it asks a paired Linux host over SSH to wake Muse
+without sending thread text or instructions. Muse checks the bridge and MCP
+before reporting. The watcher covers missed events and MCP-only questions.
+
 Key points:
 
 - On the mailbox path, the Mac has no way to actively connect to Muse.
   Muse places and fetches the files through the paired device.
-- The bridge listens on no network port and runs nothing outside its
+- The bridge listens on no network port. Mailbox requests are limited to its
   allowlist (`bridge-ping`, the read-only `t3r.py` commands, the
   task-request `t3w.py` commands, and the answer-relay `t3a.py` commands).
 - Direct database access is read-only. Task requests to T3 go through the
@@ -135,7 +141,7 @@ Those pushes use a dedicated PAT.
 
 | Path | Contents |
 |---|---|
-| `bridge/` | The always-on Mac bridge (path 2). Receives requests through the file mailbox via the paired device and runs allowlisted commands only (design notes in `bridge/README.md`) |
+| `bridge/` | The always-on Mac bridge (path 2). Receives requests through the file mailbox via the paired device and runs allowlisted commands. Can also send optional notifications (design notes in `bridge/README.md`) |
 | `tools/` | Our own Mac-side tools, run by the bridge (path 2). `t3r.py` is a minimal read-only reader for T3 Code's state database (`schema` / `health` / `status`). `t3w.py` sends task requests through T3's bundled `t3 thread` CLI when the MCP is unavailable (`start` / `send` / `show` / `list` / `add-project`). `t3a.py` relays the user's answers to T3's pending approvals and questions (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`, `package.json` | The npm package `@mzkmnk-labs/t3-muse`: a Node CLI with no dependencies that installs the bridge and tools on the Mac (`install` / `status` / `uninstall`) |
 | `muse/skills/t3-muse-starter/` | The custom Muse skill for setting up t3-muse from scratch: the bridge, the MCP connector and verification. [setup.md](setup.md) has Muse place this one, and its last step places the PM and bridge skills |

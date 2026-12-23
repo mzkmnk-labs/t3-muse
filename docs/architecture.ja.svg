@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1254" width="1240" height="1254" role="img" aria-labelledby="title desc">
   <title id="title">t3-muse 構成図</title>
-  <desc id="desc">ユーザーはチャットで Muse と対話し、Muse は PM として 2 つの経路でタスクを T3 Code に dispatch する。経路1 (操作系・既定): Muse はカスタムコネクタ custom.t3code を通って T3 Connect リレー (HTTPS、OAuth 認可コード＋動的登録、30 日セッション、モード上限あり) に接続し、リレーは環境の公式 MCP サーバー (/mcp) に到達して T3 Code サーバーを操作する。この経路でスレッドの起動・送信・読み取り・一覧を行う。watcher は毎回 MCP で保留中の質問を確認し、ブリッジでの状態取得に失敗したときはスレッド一覧を使う。経路2 (ファイルメールボックス・ブリッジ): Muse はペアデバイス経由で Mac Studio 上のファイルメールボックスにリクエスト JSON を書き、メールボックスは Muse に結果 JSON を返す。launchd 常駐の bridge.py は inbox をポーリングし、許可したコマンドだけを実行する。t3r.py は MCP にできない処理として、T3 Code 状態 DB を読み取り専用で開く。watcher は 2 分ごとにメールボックス経由で t3r.py の status を取得する。t3a.py はユーザーがチャットで決めた回答だけを、t3 CLI で発行・更新するトークンを使ってループバックの WebSocket で T3 Code の承認待ち・質問待ちへ中継する。承認には --user-approved が必須で、MCP の t3_pending_request は質問にしか回答できないため、承認はこの経路を使う。t3w.py は MCP が使えないときのフォールバックで、t3 CLI を通じてスレッド作成とプロンプト送信を行い、t3 CLI はローカルセッションで T3 Code につながる。T3 Code は DB を読み書きする。別に、メールボックスの restart-trigger フォルダにファイルを置くと launchd が番人の restart-bridge.sh を実行し、ブリッジのジョブだけを再起動する。</desc>
+  <desc id="desc">ユーザーはチャットで Muse と対話し、Muse は PM として 2 つの経路でタスクを T3 Code に dispatch する。経路1 (操作系・既定): Muse はカスタムコネクタ custom.t3code を通って T3 Connect リレー (HTTPS、OAuth 認可コード＋動的登録、30 日セッション、モード上限あり) に接続し、リレーは環境の公式 MCP サーバー (/mcp) に到達して T3 Code サーバーを操作する。この経路でスレッドの起動・送信・読み取り・一覧を行う。watcher は毎回 MCP で保留中の質問を確認し、ブリッジでの状態取得に失敗したときはスレッド一覧を使う。経路2 (ファイルメールボックス・ブリッジ): Muse はペアデバイス経由で Mac Studio 上のファイルメールボックスにリクエスト JSON を書き、メールボックスは Muse に結果 JSON を返す。launchd 常駐の bridge.py は inbox をポーリングし、許可したコマンドだけを実行する。t3r.py は MCP にできない処理として、T3 Code 状態 DB を読み取り専用で開く。watcher は 2 分ごとにメールボックス経由で t3r.py の status を取得する。t3a.py はユーザーがチャットで決めた回答だけを、t3 CLI で発行・更新するトークンを使ってループバックの WebSocket で T3 Code の承認待ち・質問待ちへ中継する。承認には --user-approved が必須で、MCP の t3_pending_request は質問にしか回答できないため、承認はこの経路を使う。t3w.py は MCP が使えないときのフォールバックで、t3 CLI を通じてスレッド作成とプロンプト送信を行い、t3 CLI はローカルセッションで T3 Code につながる。T3 Code は DB を読み書きする。別に、メールボックスの restart-trigger フォルダにファイルを置くと launchd が番人の restart-bridge.sh を実行し、ブリッジのジョブだけを再起動する。任意の notify.py は 5 秒ごとに DB を読み、SSH 経由でペアリング済みの Linux Gadget に状態だけを送らせる。Muse は報告前にブリッジと MCP で確認する。</desc>
 
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", Meiryo, Roboto, Helvetica, Arial, sans-serif; }
@@ -207,7 +207,24 @@
     <text class="c" x="377" y="436">このジョブだけ kickstart -k</text>
   </g>
 
+  <!-- Optional outbound notifications -->
+  <g class="edge dashed from-muse" data-from="Bridge" data-to="Gadget">
+    <path marker-end="url(#arrow-muse)" d="M186 574 H26 V211 H44"/>
+    <text class="c mono" x="109" y="547">notify.py</text>
+    <text class="c" x="109" y="566">SSH</text>
+    <text class="c" x="109" y="598">DB 参照 5 秒ごと</text>
+  </g>
+  <g class="edge dashed from-ext" data-from="Gadget" data-to="Muse">
+    <path marker-end="url(#arrow-ext)" d="M174 150 V110 H464 V98"/>
+  </g>
+
   <!-- Outside the Mac -->
+  <g id="node-Gadget" class="ext">
+    <rect class="shape" x="46" y="150" width="256" height="124" rx="36"/>
+    <text class="t c" x="174" y="190">Linux Gadget（任意）</text>
+    <text class="p mono c" x="174" y="216">musegadget send-user-msg</text>
+    <text class="p c" x="174" y="238">状態の通知のみ</text>
+  </g>
   <g id="node-User" class="ext">
     <rect class="shape" x="40" y="24" width="150" height="72" rx="36"/>
     <text class="t c" x="115" y="66">ユーザー</text>

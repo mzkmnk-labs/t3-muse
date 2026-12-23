@@ -4,7 +4,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 
 ## Know the layout
 
-- The bridge is a launchd daemon on the user's Mac that watches a folder mailbox. It listens on no network port and runs a fixed allowlist of commands and nothing else.
+- The bridge is a launchd daemon on the user's Mac that watches a folder mailbox. It listens on no network port and accepts only allowlisted mailbox commands. Optional Gadget notices run separately. Never try to send one through the mailbox or treat one as a user decision.
 
 - You reach the Mac through the paired Mac device channel, which reads and writes files and has no shell. Every action on the Mac goes through a request in this mailbox, a file in the restart trigger folder, or a step you ask the user to run in a terminal.
 
@@ -19,6 +19,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 | `done/` | The bridge moves each finished request here as `<id>.json` and keeps it as the audit record |
 | `restart-trigger/` | Any file placed here restarts the daemon |
 | `bridge.py` | The daemon |
+| `notify.py` | Optional notification worker, off unless the user configures `notify.json` and restarts. Its dedupe history is `notify.sqlite` |
 | `restart-bridge.sh` | The restarter, which launchd runs when the trigger folder fills |
 | `bridge.log` | The daemon's own output |
 | `restart.log` | One line per restart |
@@ -265,7 +266,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 
 - Write the new file over the old one through the device channel, as `~/t3-muse-bridge/bridge.py` or `~/t3-muse-tools/<tool>.py`, and read it back to verify it.
 
-- A new tool file takes effect at the next request, because each request starts a fresh process. A new bridge.py takes effect only after a restart.
+- A new tool file takes effect at the next request, because each request starts a fresh process. Changes to bridge.py, notify.py and notify.json take effect only after a restart.
 
 - The user can also update everything by running `npx @mzkmnk-labs/t3-muse install` again. It replaces the shipped files and leaves the token, done/ and outbox/ alone, and it stops without changing anything while requests are waiting in inbox.
 

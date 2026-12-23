@@ -6,8 +6,9 @@ the user's Muse device channel, runs allowlisted T3 tool commands, and
 writes results to ~/t3-muse-bridge/outbox/<id>.json.
 
 Design rules:
-- No network listener. The only input is local files in the inbox folder.
-- Allowlist only: the built-in bridge-ping, our read-only reader
+- No network listener. Only local inbox files can request commands.
+- Optional outbound notifications run separately, configured at startup.
+- Mailbox allowlist: the built-in bridge-ping, our read-only reader
   t3r.py (schema / health / status), our task writer t3w.py
   (start / send / show / list — the only write path, run solely for
   requests the user asked Muse to make), and our answer relay t3a.py
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import time
 import traceback
+from pathlib import Path
 
 BASE = os.path.expanduser("~/t3-muse-bridge")
 INBOX = os.path.join(BASE, "inbox")
@@ -231,7 +233,14 @@ def process(path):
         os.replace(path, os.path.join(DONE, name))
         return
     if isinstance(req, dict) and req.get("id"):
-        req_id = str(req["id"])
+        # Reply and archive names must stay inside their directories. In
+        # particular an inbox request must never become ../notify.json.
+        requested_id = str(req["id"])
+        if "/" in requested_id or "\x00" in requested_id:
+            write_result(req_id, {"ok": False, "error": "invalid request id"})
+            os.replace(path, os.path.join(DONE, name))
+            return
+        req_id = requested_id
     result = run_request(req if isinstance(req, dict) else {})
     result.setdefault("exit_code", 0 if result.get("ok") else 2)
     result["id"] = req_id
@@ -243,6 +252,13 @@ def process(path):
 def main():
     for d in (INBOX, OUTBOX, DONE):
         os.makedirs(d, exist_ok=True)
+    if os.path.isfile(os.path.join(BASE, "notify.json")):
+        try:
+            import notify
+            notify.start(Path(BASE))
+        except Exception as exc:
+            print(f"notify: disabled, check module and notify.json ({type(exc).__name__})",
+                  flush=True)
     print(f"t3-bridge watching {INBOX}", flush=True)
     while True:
         try:

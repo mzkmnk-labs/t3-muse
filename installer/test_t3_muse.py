@@ -46,6 +46,7 @@ RESTARTER = "com.muse.t3bridge-restarter"
 PACKAGED = {
     "installer/t3-muse.js",
     "bridge/bridge.py",
+    "bridge/notify.py",
     "bridge/restart-bridge.sh",
     "bridge/com.muse.t3bridge.plist",
     "bridge/com.muse.t3bridge-restarter.plist",
@@ -353,6 +354,7 @@ class Refusals(InstallerCase):
 class Install(InstallerCase):
     def assert_placed(self):
         for source, target in (("bridge/bridge.py", self.bridge / "bridge.py"),
+                               ("bridge/notify.py", self.bridge / "notify.py"),
                                ("bridge/restart-bridge.sh", self.bridge / "restart-bridge.sh"),
                                ("tools/t3r.py", self.tools / "t3r.py"),
                                ("tools/t3w.py", self.tools / "t3w.py"),

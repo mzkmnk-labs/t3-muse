@@ -13,6 +13,7 @@
   "files": [
     "installer/t3-muse.js",
     "bridge/bridge.py",
+    "bridge/notify.py",
     "bridge/restart-bridge.sh",
     "bridge/com.muse.t3bridge.plist",
     "bridge/com.muse.t3bridge-restarter.plist",

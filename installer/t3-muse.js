@@ -113,6 +113,7 @@ function pathsFor(home) {
     folders: [inbox, outbox, path.join(bridge, 'done'), path.join(bridge, 'restart-trigger'), tools, agents],
     files: [
       { source: 'bridge/bridge.py', target: path.join(bridge, 'bridge.py'), mode: 0o644 },
+      { source: 'bridge/notify.py', target: path.join(bridge, 'notify.py'), mode: 0o644 },
       { source: 'bridge/restart-bridge.sh', target: path.join(bridge, 'restart-bridge.sh'), mode: 0o755 },
       { source: 'tools/t3r.py', target: path.join(tools, 't3r.py'), mode: 0o644 },
       { source: 'tools/t3w.py', target: path.join(tools, 't3w.py'), mode: 0o644 },

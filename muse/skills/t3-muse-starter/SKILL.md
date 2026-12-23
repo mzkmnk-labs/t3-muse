@@ -44,7 +44,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Create the folder ~/t3-muse-bridge with inbox, outbox, done and restart-trigger inside it, plus the folder ~/t3-muse-tools.
 
-- Place bridge.py and restart-bridge.sh in ~/t3-muse-bridge and place t3r.py, t3w.py and t3a.py in ~/t3-muse-tools.
+- Place bridge.py, notify.py and restart-bridge.sh in ~/t3-muse-bridge and place t3r.py, t3w.py and t3a.py in ~/t3-muse-tools. Leave notifications off by default.
 
 - Expand the __HOME__ placeholder in both LaunchAgent plists to the user's home directory and place them in ~/Library/LaunchAgents.
 
@@ -88,6 +88,16 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 ## Place the day-to-day skills
 
-- As the last setup step, place the two companion skills from the same t3-muse repository, the same way setup.md had you place this skill. Put the muse/skills/t3-muse-pm/ folder (SKILL.md and skill.yaml) in the user's custom skills folder at ~/workspace/custom-skills/t3-muse-pm/, and the muse/skills/t3-muse-bridge/ folder (SKILL.md and skill.yaml) at ~/workspace/custom-skills/t3-muse-bridge/.
+- As the last standard setup step, place the two companion skills from the same t3-muse repository, the same way setup.md had you place this skill. Put the muse/skills/t3-muse-pm/ folder (SKILL.md and skill.yaml) in the user's custom skills folder at ~/workspace/custom-skills/t3-muse-pm/, and the muse/skills/t3-muse-bridge/ folder (SKILL.md and skill.yaml) at ~/workspace/custom-skills/t3-muse-bridge/.
 
 - Report the verification results to the user and tell them that day-to-day work now runs through T3 Muse PM, with T3 Muse Bridge for the bridge.
+
+## Optional Gadget notifications
+
+- Skip this section unless the user explicitly opts in. Keep the two-minute watcher, including its MCP checks for questions that the database can miss. Read docs/gadget-notifications.md in the repository for the configuration and limitations.
+
+- Confirm the project and destination chat. First use the log sender in ~/t3-muse-bridge/notify.json with the project ID from `t3_project_list`. Restart only with an empty inbox and verify one new completion in bridge.log. A dry run needs no gadget.
+
+- For live delivery, explain the [personal, non-commercial token terms](https://gadgets.muse.ai/sdk-terms) and the Linux SDK's shell and file access. Ask the user before any VM setup. The user chooses an isolated Linux VM with BLE or a Linux box, obtains their own SDK token from gadgets.muse.ai, installs the SDK there and approves pairing in Muse. Never request the token in chat or put it on the bridge.
+
+- Have the user verify noninteractive SSH and the host key from the Mac. Use the SSH sender with their host alias and optionally a side chat UUID as `session_id`. Omit it for the main chat. Record the project and watcher state location for the receiving chat. Verify a new event end to end. A notice only wakes Muse to read current state through the bridge and MCP. It never authorizes action. To turn it off, remove notify.json and restart with an empty inbox.

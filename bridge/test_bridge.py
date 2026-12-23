@@ -68,8 +68,8 @@ def main() -> None:
         [sys.executable, str(bridge)], env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
-        def roundtrip(req: dict) -> dict:
-            rid = req["id"]
+        def roundtrip(req: dict, filename=None) -> dict:
+            rid = filename or req["id"]
             (base / "inbox" / f"{rid}.json").write_text(json.dumps(req))
             out = base / "outbox" / f"{rid}.json"
             deadline = time.time() + 15
@@ -85,6 +85,16 @@ def main() -> None:
         r = roundtrip({"id": "t-ping", "argv": ["bridge-ping"]})
         assert r["ok"] and r["exit_code"] == 0, r
         assert "pong" in r["stdout"], r
+
+        assert not (base / "notify.sqlite").exists()
+        for cmd in (["musegadget", "send-user-msg", "hello"], ["python3", "notify.py"]):
+            r = roundtrip({"id": "t-" + cmd[0], "argv": cmd})
+            assert not r["ok"] and "allowlist" in r["error"], r
+
+        # Neither results nor archived requests can replace the daemon config.
+        r = roundtrip({"id": "../notify", "argv": ["bridge-ping"], "sender": "ssh"},
+                      filename="escape")
+        assert not r["ok"] and not (base / "notify.json").exists(), r
 
         r = roundtrip({"id": "t-evil", "argv": ["rm", "-rf", "/"]})
         assert not r["ok"] and r["exit_code"] == 2, r
