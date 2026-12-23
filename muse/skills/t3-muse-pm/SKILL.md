@@ -32,16 +32,16 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - Check page limits on other list tools too. For example, when looking for an existing thread with `t3_thread_list`, keep the same project and filters as you follow `nextCursor` so you don't miss an older thread.
 
-- Before each dispatch, call `orchestrator_capabilities` through the MCP connector. Choose from the live list. Confirm the provider's `providerInstanceId`, the model's `id` and the option names and values that model accepts, including whether it uses `effort` or `reasoningEffort`. Models and options can change between calls, so re-check even a familiar default.
+- The user chooses the default model and effort level. Before each dispatch, call `orchestrator_capabilities` through the MCP connector. Find the user's choice in the live list and confirm the provider's `providerInstanceId`, the model's `id` and the option names and values it accepts. Models and options can change between calls, so check even when using the user's default.
 
 - Call `t3_thread_launch` with the required `title` and put the brief in `message`. Include the `projectId`, a worktree `workspaceStrategy` with the base ref and a unique `clientRequestId`. Reuse that request id if the reply is lost.
 
 - In `modelSelection`, set `instanceId` to the provider's `providerInstanceId` and `model` to the model's `id`. Both fields are required. Pass `options` as an object keyed by option name. A list of id/value pairs causes a JSON-RPC error.
 
-- The current dispatch default is Opus 5.5 with `xhigh` effort. Use this `modelSelection` example only if the live list still offers that combination.
+- For example, if `orchestrator_capabilities` lists `effort` for the selected model, fill in this `modelSelection` template with the returned IDs and a value from that option's `values` list. If the model uses `reasoningEffort`, use that key and its allowed values instead.
 
 ```json
-{"instanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "xhigh"}}
+{"instanceId": "<providerInstanceId>", "model": "<model id>", "options": {"effort": "<allowed value>"}}
 ```
 
 - Set `runtimeMode` only at launch. Choose `approval-required`, `auto-accept-edits`, `auto` or `full-access`, or omit it to use the environment default. After launch, `t3_thread_configure` can change only the model selection. It cannot change `runtimeMode`.
