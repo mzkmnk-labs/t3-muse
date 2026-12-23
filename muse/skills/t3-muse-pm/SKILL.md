@@ -10,8 +10,6 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - Read the numbers and behaviors named here as observations from the build they were verified against. T3 Code ships as a fast moving Nightly, so re-check the cheap facts before relying on them, such as the tool schemas in the server tool list, the expiry printed when a token is issued, and how long a held request survives before the relay cuts it.
 
-- Expect the relay to cut a long held request at around two minutes with an HTTP 524, and design every wait to be re-armed rather than held once for a long stretch.
-
 ## Work as PM
 
 - Treat t3-muse as a companion that lets Muse manage work in T3 Code on the user's Mac while T3 Code does the implementation.
@@ -28,17 +26,21 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 ## Dispatch work
 
-- Launch threads through the MCP connector with a project id, a worktree workspace strategy from the base ref and a unique client request id that you reuse if a reply is lost.
+- Before each dispatch, call `orchestrator_capabilities` through the MCP connector. Choose from the live list. Confirm the provider's `providerInstanceId`, the model's `id` and the option names and values that model accepts, including whether it uses `effort` or `reasoningEffort`. Models and options can change between calls, so re-check even a familiar default.
 
-- To run a thread on a chosen model, pass modelSelection with instanceId next to model. instanceId names the provider instance, and for the Claude provider it is claudeAgent. The launch is rejected without it, even where the tool schema lists only model as required, with an error like Invalid parameters ... Expected string at ["modelSelection"]["instanceId"].
+- Call `t3_thread_launch` with the required `title` and put the brief in `message`. Include the `projectId`, a worktree `workspaceStrategy` with the base ref and a unique `clientRequestId`. Reuse that request id if the reply is lost.
 
-- Pass effort in options as a list of id and value pairs, not as an object such as {"effort": "high"}. This selection launches Claude Fable 5.2 at high effort:
+- In `modelSelection`, set `instanceId` to the provider's `providerInstanceId` and `model` to the model's `id`. Both fields are required. Pass `options` as an object keyed by option name. A list of id/value pairs causes a JSON-RPC error.
+
+- The current dispatch default is Opus 5.5 with `xhigh` effort. Use this `modelSelection` example only if the live list still offers that combination.
 
 ```json
-{"instanceId": "claudeAgent", "model": "claude-fable-5-2", "options": [{"id": "effort", "value": "high"}]}
+{"instanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "xhigh"}}
 ```
 
-- Read the models a provider offers again at dispatch time rather than trusting a list you remember. The set can change from one read to the next, so check that the model you pick is offered before you launch.
+- Set `runtimeMode` only at launch. Choose `approval-required`, `auto-accept-edits`, `auto` or `full-access`, or omit it to use the environment default. After launch, `t3_thread_configure` can change only the model selection. It cannot change `runtimeMode`.
+
+- Keep `t3_thread_wait` calls short. The maximum `timeoutMs` is `45000` (45 seconds). If the wait times out while work is still running, re-arm it with another short call. The relay can cut long requests at around two minutes with HTTP 524.
 
 - Write each brief so a fresh agent can finish without this chat. Include the background, the exact scope, the checks to run, the instruction to open a pull request, and the rule that T3 never merges its own pull requests.
 

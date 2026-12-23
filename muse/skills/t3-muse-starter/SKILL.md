@@ -10,7 +10,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Read the numbers and behaviors named here as observations from the build they were verified against. T3 Code ships as a fast moving Nightly, so re-check the cheap facts before relying on them, such as the tool schemas in the server tool list, the expiry printed when a token is issued, and how long a held request survives before the relay cuts it.
 
-- Expect the relay to cut a long held request at around two minutes with an HTTP 524, and design every wait to be re-armed rather than held once for a long stretch.
+- Keep `t3_thread_wait` calls short. The maximum `timeoutMs` is `45000` (45 seconds). If the wait times out while work is still running, re-arm it with another short call. The relay can cut long requests at around two minutes with HTTP 524.
 
 ## Understand the shape
 
