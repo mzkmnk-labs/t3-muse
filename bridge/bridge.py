@@ -254,6 +254,8 @@ def main():
         os.makedirs(d, exist_ok=True)
     if os.path.isfile(os.path.join(BASE, "notify.json")):
         try:
+            # Reuse the installed t3a transport and its adjacent credential.
+            sys.path.insert(1, TOOLS)
             import notify
             notify.start(Path(BASE))
         except Exception as exc:

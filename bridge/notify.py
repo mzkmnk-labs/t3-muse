@@ -8,11 +8,14 @@ import subprocess
 import threading
 import time
 from contextlib import closing
-from pathlib import Path
 
-POLL_SECONDS = 5
+import t3a
+
+PING_INTERVAL = 20
+PONG_TIMEOUT = 10
 RETRY_SECONDS = 30
-STATES = {"completed", "failed", "question", "approval-waiting"}
+ENDS = {"completed", "failed", "cancelled"}
+STATES = ENDS | {"question", "question-resolved", "approval-waiting", "approval-resolved"}
 UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 # Some T3 IDs contain user-chosen labels. Never interpolate arbitrary IDs,
 # even if they are safe shell arguments.
@@ -22,11 +25,14 @@ PUBLIC_ID = re.compile(
 )
 
 
+def public_id(thread_id):
+    return thread_id if PUBLIC_ID.fullmatch(thread_id) else "(id withheld)"
+
+
 def notice(thread_id, state):
     if state not in STATES:
         raise ValueError("unknown notification state")
-    label = thread_id if PUBLIC_ID.fullmatch(thread_id) else "(id withheld)"
-    return f"[t3-muse] thread {label} {state}."
+    return f"[t3-muse] thread {public_id(thread_id)} {state}."
 
 
 def sender(config):
@@ -62,96 +68,214 @@ def sender(config):
     return send
 
 
-def snapshot(path, project_id):
-    """Read only v2 event metadata, including uncheckpointed WAL commits."""
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
-        db.execute("PRAGMA query_only = ON")
-        rows = db.execute("""
-            SELECT t.thread_id, t.updated_at, r.run_id, r.status,
-                   p.runtime_request_id, p.kind,
-                   CASE WHEN json_valid(t.payload_json) THEN
-                     json_extract(t.payload_json, '$.lineage.relationshipToParent')
-                   END = 'subagent'
-            FROM orchestration_v2_projection_threads t
-            LEFT JOIN orchestration_v2_projection_runtime_requests p
-              ON p.thread_id = t.thread_id AND p.status = 'pending'
-            LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
-                SELECT x.run_id FROM orchestration_v2_projection_runs x
-                WHERE x.thread_id = t.thread_id ORDER BY x.ordinal DESC LIMIT 1)
-            WHERE t.project_id = ? AND t.archived_at IS NULL AND t.deleted_at IS NULL
-        """, (project_id,)).fetchall()
+def connect():
+    # Re-read both on each connection. T3 can move ports and t3a can renew.
+    return t3a.WebSocket.connect(*t3a.server_address(), t3a.read_token())
 
-    # Pending requests take precedence. Match t3r's treatment of subagents.
-    for thread, updated, run, status, request, kind, child in rows:
-        if request is not None:
-            state = "question" if kind == "user_input" else "approval-waiting"
-            yield thread, state, updated, request
-        elif not child and status in ("completed", "failed"):
-            yield thread, status, updated, run
+
+def projection(thread_id, include_runs):
+    # Use a short separate connection. Rpc.call consumes unrelated messages,
+    # which would lose updates on the subscribed socket.
+    fields = ["runtimeRequests"]
+    if include_runs:
+        fields.append("runs")
+    with closing(connect()) as ws:
+        return t3a.Rpc(ws).call("orchestration.getThreadProjection", {
+            "threadId": thread_id, "fields": fields})
 
 
 def digest(*values):
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
 
-def check(path, history, config, send):
-    """Seed silently once per destination. Commit each success before the next send."""
-    events = list(snapshot(path, config["project_id"]))
-    scope = digest(config["project_id"], config["sender"],
-                   config.get("host"), config.get("session_id"))
+def initialize(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS initialized (scope TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS seen (item TEXT PRIMARY KEY, transition TEXT);
+        CREATE INDEX IF NOT EXISTS by_transition ON seen(transition);
+        CREATE TABLE IF NOT EXISTS observed (
+            thread TEXT PRIMARY KEY, updated, waiting INTEGER);
+        CREATE TABLE IF NOT EXISTS delivery (
+            scope TEXT, transition TEXT PRIMARY KEY, label TEXT, state TEXT);
+    """)
+
+
+def request_states(kind):
+    if kind == t3a.QUESTION_KIND:
+        return "question", "question-resolved"
+    if kind in t3a.APPROVAL_KINDS:
+        return "approval-waiting", "approval-resolved"
+    return None
+
+
+class Listener:
+    """Reduce full shell snapshots and individual updates to durable facts."""
+
+    def __init__(self, db, scope, project):
+        self.db = db
+        self.scope = scope
+        self.project = project
+        self.seed = not db.execute("SELECT 1 FROM initialized WHERE scope=?",
+                                   (scope,)).fetchone()
+        self.ready = False
+        self.queued = False
+
+    def seen(self, thread, state, identity):
+        key = digest(self.scope, thread, state, identity)
+        return self.db.execute("SELECT 1 FROM seen WHERE item=?", (key,)).fetchone()
+
+    def record(self, thread, state, identity, updated):
+        # A title edit can bump updatedAt without a new run or request.
+        if self.seen(thread, state, identity):
+            return
+        transition = digest(self.scope, thread, state, updated)
+        if not self.seed and not self.db.execute(
+                "SELECT 1 FROM seen WHERE transition=?", (transition,)).fetchone():
+            self.db.execute("INSERT INTO delivery VALUES (?, ?, ?, ?)",
+                            (self.scope, transition, public_id(thread), state))
+            self.queued = True
+        self.db.execute("INSERT INTO seen VALUES (?, ?)",
+                        (digest(self.scope, thread, state, identity), transition))
+
+    def requests(self, thread, updated, since, summary, requests):
+        if summary:
+            states = request_states(summary["kind"])
+            if states:
+                self.record(thread, states[0], summary["id"], updated)
+        waiting = False
+        for request in requests:
+            states = request_states(request["kind"])
+            if not states:
+                continue
+            opened, resolved = states
+            rid = request["id"]
+            if request["status"] == "pending":
+                waiting = True
+                self.record(thread, opened, rid, updated)
+            elif request["status"] == "resolved":
+                # A wait can start and finish while the socket is down.
+                if since is not None and request["createdAt"] > since:
+                    self.record(thread, opened, rid, request["createdAt"])
+                if self.seen(thread, opened, rid):
+                    self.record(thread, resolved, rid, request.get("resolvedAt") or updated)
+        return waiting
+
+    def observe(self, row, snapshot):
+        if row["projectId"] != self.project or row.get("archivedAt") or row.get("deletedAt"):
+            return
+        thread, updated = row["id"], row["updatedAt"]
+        key = digest(self.scope, thread)
+        previous = self.db.execute("SELECT updated, waiting FROM observed WHERE thread=?",
+                                   (key,)).fetchone()
+        since, waiting = previous or (None, False)
+        child = (row.get("lineage") or {}).get("relationshipToParent") == "subagent"
+        summary = row["pendingRuntimeRequest"]
+        status = row["status"]
+        # A shell only names one pending request. Check all IDs on waiting
+        # updates, when a wait clears, and across a gap in the stream.
+        gap = snapshot and since is not None and updated > since
+        if summary or waiting or status == "waiting" or gap:
+            # Release any write lock from earlier rows before network I/O.
+            self.db.commit()
+            details = projection(thread, include_runs=gap and not child)
+            waiting = self.requests(thread, updated, since, summary, details["runtimeRequests"])
+            if gap and not child:
+                for run in details["runs"]:
+                    if run["status"] in ENDS and run.get("completedAt") and run["completedAt"] > since:
+                        self.record(thread, run["status"], run["id"], run["completedAt"])
+        if not child and status in ENDS:
+            self.record(thread, status, row["latestRunId"], updated)
+        if previous != (updated, waiting):
+            self.db.execute("INSERT OR REPLACE INTO observed VALUES (?, ?, ?)",
+                            (key, updated, waiting))
+
+    def consume(self, item):
+        kind = item["kind"]
+        if kind == "snapshot":
+            # Project identity enrichment is also labelled 'snapshot' and
+            # carries no thread list to reconcile.
+            if "resolvedRepositoryIdentityRoots" in item:
+                return
+            for row in item["snapshot"]["threads"]:
+                self.observe(row, snapshot=True)
+            if self.seed:
+                self.db.execute("INSERT INTO initialized VALUES (?)", (self.scope,))
+                self.seed = False
+            self.ready = True
+        elif kind == "thread.updated" and item["location"] == "active":
+            if not self.ready:
+                raise ValueError("missing initial snapshot")
+            self.observe(item["thread"], snapshot=False)
+        elif kind in ("thread.patched", "snapshot-required"):
+            # We requested full rows, so re-subscribe rather than guess.
+            raise ValueError("full snapshot required")
+
+
+def deliver(history, scope, send):
     with closing(sqlite3.connect(history)) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS initialized (scope TEXT PRIMARY KEY)")
-        db.execute("CREATE TABLE IF NOT EXISTS seen (item TEXT PRIMARY KEY, transition TEXT)")
-        db.execute("CREATE INDEX IF NOT EXISTS by_transition ON seen(transition)")
-        first = not db.execute("SELECT 1 FROM initialized WHERE scope=?", (scope,)).fetchone()
-        failed = set()
-        for thread, state, updated, identity in events:
-            # A title edit can bump updated_at without a new run or request.
-            item = digest(scope, thread, state, identity)
-            if db.execute("SELECT 1 FROM seen WHERE item=?", (item,)).fetchone():
-                continue
-            transition = digest(scope, thread, state, updated)
-            if transition in failed:
-                continue
-            if not first and not db.execute(
-                    "SELECT 1 FROM seen WHERE transition=?", (transition,)).fetchone():
-                try:
-                    send(notice(thread, state))
-                except (OSError, subprocess.SubprocessError):
-                    failed.add(transition)
-                    continue
-            db.execute("INSERT INTO seen VALUES (?, ?)", (item, transition))
-            if not first:
-                db.commit()
-        if first:
-            db.execute("INSERT INTO initialized VALUES (?)", (scope,))
-            db.commit()
-        if failed:
-            raise OSError("notification delivery failed")
+        while True:
+            row = db.execute("SELECT transition, label, state FROM delivery "
+                             "WHERE scope=? ORDER BY rowid LIMIT 1", (scope,)).fetchone()
+            if not row:
+                return
+            transition, label, state = row
+            send(notice(label, state))
+            with db:
+                db.execute("DELETE FROM delivery WHERE transition=?", (transition,))
 
 
-def watch(path, history, config, send):
+def send_worker(history, scope, send, wake):
     warned = False
     while True:
+        wake.wait()
+        wake.clear()
         try:
-            check(path, history, config, send)
+            deliver(history, scope, send)
+            warned = False
         except Exception as exc:
-            # Never log CLI output, DB values or config. The mailbox keeps running.
             if not warned:
-                print(f"notify: {type(exc).__name__}, retrying in {RETRY_SECONDS}s", flush=True)
+                print(f"notify: delivery failed ({type(exc).__name__}), retrying", flush=True)
                 warned = True
             time.sleep(RETRY_SECONDS)
-        else:
-            if warned:
-                print("notify: checks resumed", flush=True)
-                warned = False
-            time.sleep(POLL_SECONDS)
+            wake.set()
+
+
+def watch(history, scope, project, wake):
+    delay = 1
+    while True:
+        try:
+            with closing(sqlite3.connect(history)) as db, closing(connect()) as ws:
+                initialize(db)
+                ws.monitor_heartbeat(PING_INTERVAL, PONG_TIMEOUT)
+                listener = Listener(db, scope, project)
+                for item in t3a.Rpc(ws).shell_stream():
+                    was_ready = listener.ready
+                    with db:
+                        listener.consume(item)
+                    if listener.ready and not was_ready:
+                        print("notify: subscribed", flush=True)
+                        delay = 1
+                        wake.set()  # Includes sends interrupted by daemon restart.
+                    elif listener.queued:
+                        wake.set()
+                    listener.queued = False
+        except Exception as exc:
+            # Never emit exception text, server payloads or credentials.
+            code = exc.code if isinstance(exc, t3a.T3aError) else type(exc).__name__
+            print(f"notify: disconnected ({code}), retrying in {delay}s", flush=True)
+            time.sleep(delay)
+            delay = min(delay * 2, RETRY_SECONDS)
 
 
 def start(base):
     config = json.loads((base / "notify.json").read_text(encoding="utf-8"))
     send = sender(config)
-    path = Path.home() / ".t3/userdata/statev2.sqlite"
-    threading.Thread(target=watch, args=(path, base / "notify.sqlite", config, send),
-                     name="notify", daemon=True).start()
+    scope = digest(config["project_id"], config["sender"],
+                   config.get("host"), config.get("session_id"))
+    history = base / "notify.sqlite"
+    wake = threading.Event()
+    threading.Thread(target=send_worker, args=(history, scope, send, wake),
+                     name="notify-send", daemon=True).start()
+    threading.Thread(target=watch, args=(history, scope, config["project_id"], wake),
+                     name="notify-listen", daemon=True).start()
     print(f"notify: {config['sender']} enabled", flush=True)

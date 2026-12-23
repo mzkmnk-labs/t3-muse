@@ -96,7 +96,9 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Skip this section unless the user explicitly opts in. Keep the two-minute watcher, including its MCP checks for questions that the database can miss. Read docs/gadget-notifications.md in the repository for the configuration and limitations.
 
-- Confirm the project and destination chat. First use the log sender in ~/t3-muse-bridge/notify.json with the project ID from `t3_project_list`. Restart only with an empty inbox and verify one new completion in bridge.log. A dry run needs no gadget.
+- Confirm the project and destination chat. Install matching bridge.py, notify.py and t3a.py versions. Verify `t3a pending` with the existing credential. The listener uses the same loopback WebSocket authentication, monitors ping/pong and reconnects automatically. Never copy the credential into notification settings.
+
+- First use the log sender in ~/t3-muse-bridge/notify.json with the project ID from `t3_project_list`. Restart only with an empty inbox. Look for `notify: subscribed` in bridge.log. Check that a new question, its resolution and completion each appear once. This dry run needs no gadget.
 
 - For live delivery, explain the [personal, non-commercial token terms](https://gadgets.muse.ai/sdk-terms) and the Linux SDK's shell and file access. Ask the user before any VM setup. The user chooses an isolated Linux VM with BLE or a Linux box, obtains their own SDK token from gadgets.muse.ai, installs the SDK there and approves pairing in Muse. Never request the token in chat or put it on the bridge.
 

@@ -96,7 +96,9 @@
 
 - ユーザーが明示的に希望した場合だけ進める。DB に現れない質問に備え、MCP の確認を含む 2 分ごとの watcher は残す。設定と制限はリポジトリの docs/gadget-notifications.ja.md で確認する。
 
-- プロジェクトと送信先のチャットを確認する。まず `t3_project_list` で得たプロジェクト ID を使い、~/t3-muse-bridge/notify.json でログ送信を設定する。inbox が空のときだけ再起動し、新しい完了が bridge.log に 1 件出ることを確認する。試運転には Gadget は不要。
+- プロジェクトと送信先のチャットを確認する。同じ版の bridge.py、notify.py、t3a.py を導入し、既存の認証情報で `t3a pending` が通ることを確認する。リスナーも同じ認証でループバック WebSocket に接続し、ping/pong を監視して自動再接続する。通知設定に認証情報をコピーしない。
+
+- まず `t3_project_list` で得たプロジェクト ID を使い、~/t3-muse-bridge/notify.json でログ送信を設定する。inbox が空のときだけ再起動する。bridge.log に `notify: subscribed` が出た後、新しい質問、その解決、作業の完了が各 1 回だけ記録されることを確認する。試運転には Gadget は不要。
 
 - 実際に送信する場合は、[個人的・非商用利用に限るトークン規約](https://gadgets.muse.ai/sdk-terms) と Linux SDK のシェル・ファイル操作権限を説明する。VM の設定前に必ずユーザーに確認する。ユーザー本人が BLE を使える隔離された Linux VM または Linux 機を選び、gadgets.muse.ai で自分の SDK トークンを取得し、そのホストに SDK を導入して Muse でペアリングを承認する。トークンをチャットで尋ねたりブリッジに置いたりしない。
 

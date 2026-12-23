@@ -2,19 +2,18 @@
 
 English | [日本語](gadget-notifications.ja.md)
 
-The goal is to wake Muse within seconds of a T3 change. The Mac can check a
-local SQLite snapshot cheaply. The expensive part today is waking Muse every
-two minutes to find out whether anything happened.
+The Mac subscribes to T3 Code events and wakes Muse on a change without
+waiting for the next watcher run. Notifications are off by default.
 
 ## Routes
 
 | Direction | Default | With the prototype |
 | --- | --- | --- |
 | Muse → T3 | Launch, send and read via T3 Connect MCP. The paired Mac's file mailbox provides local status, pending requests, answer relay and the existing fallback tools. | Unchanged. Only a human decides an answer or approval. |
-| T3 → Muse | Muse's two-minute watcher reads the bridge and MCP. | The bridge detects a transition → SSH to a paired Linux host → `musegadget send-user-msg` → Muse checks the bridge and MCP immediately. The watcher still reconciles missed events. |
+| T3 → Muse | Muse's two-minute watcher reads the bridge and MCP. | Local T3 WebSocket → bridge listener → SSH to a paired Linux host → `musegadget send-user-msg` → Muse checks the bridge and MCP immediately. The watcher still reconciles missed events. |
 
-This prototype keeps the cron. A question may be visible only to MCP, a short
-wait can fall between snapshots, and the gadget can be offline. Replacing
+This prototype keeps the cron. A question may be visible only to MCP, a disconnect
+can leave gaps in the available history, and the gadget can be offline. Replacing
 the cron entirely would first require covering those gaps. Users who skip
 this option keep the existing setup and schedule.
 
@@ -35,36 +34,54 @@ Keep Mac shares, credentials and privileged access out of the guest. This
 integration uses only the outbound message command. It grants no gadget
 access to the mailbox, T3 or approval tools.
 
-## Detecting a change
+## WebSocket event detection
 
-Watching `statev2.sqlite` alone misses commits in `statev2.sqlite-wal`.
-Watching both files means handling coalesced events, checkpoints, replacements
-and unrelated writes, then querying SQLite anyway. Instead, a daemon thread
-in [notify.py](../bridge/notify.py) checks every five seconds after the previous
-pass finishes. It closes the T3 connection before sending. Neither SSH nor
-a locked database blocks mailbox processing.
+[notify.py](../bridge/notify.py) keeps a read-only
+`orchestration.subscribeShell` subscription open on the Mac. It uses
+[t3a's transport](../tools/t3a.py) to read `userdata/server-runtime.json`
+under the T3 home directory, map wildcard binds to loopback and refuse
+nonlocal hosts. Each connection reads the existing private t3a credential
+again. It is used only in the local WebSocket upgrade header. The listener
+never issues or renews credentials, dispatches commands, or logs server
+payloads, exception text or tokens.
 
-- Read `~/.t3/userdata/statev2.sqlite` with `mode=ro` and `query_only`.
-  One statement joins v2 threads, their highest-ordinal runs and pending
-  runtime requests for **one configured project**. There is no 30-thread list
-  limit. Ignore deleted and archived threads. As in `t3r`, include subagents
-  only for pending requests.
-- Pending `user_input` means `question`. Other pending kinds mean
-  `approval-waiting`. Both can appear in one snapshot. Pending requests
-  take precedence over `completed` and `failed`. Other run statuses,
-  including an unexplained `waiting`, produce no guess.
-- Silently seed existing events on the first good read per project, sender,
-  host and session. The bridge keeps hashes in `notify.sqlite` beside its
-  code. The dedupe key is **(thread ID, state, thread updated_at)** within
-  that scope. New requests of the same kind in one revision share a wake-up.
-  Also remember the run or request ID with the thread and state, so a title
-  edit cannot resend a notice and a fast follow-up can finish between reads.
-- A successful send is recorded before the next one. After an error, retry
-  the current state in 30 seconds. Missing or incompatible v2 tables never
-  trigger an immutable or legacy read. A timeout or crash after acceptance
-  but before recording success can repeat a notice. There is no end-to-end
-  delivery receipt. The history grows with observed runs and requests.
-  Re-enabling an existing destination can surface changes made while off.
+- The first full snapshot establishes a silent baseline per project,
+  sender, host and side chat. The listener consumes `thread.updated` events
+  and acknowledges each stream chunk. Only active, non-deleted threads of
+  the selected project qualify. Subagents contribute request events only.
+  A terminal run reports its explicit `completed`, `failed` or `cancelled` status.
+- A shell row names at most one pending request. When a wait appears,
+  changes or clears, a separate short loopback connection requests
+  `runtimeRequests` via `orchestration.getThreadProjection`. This leaves
+  the subscription intact. It covers overlapping requests, including a
+  question and an approval in the same thread. Use the same human-facing
+  kinds as t3a. A resolution requires an explicit `resolved` record.
+  Disappearance, expiry or cancellation alone says nothing about a decision.
+- The listener sends a WebSocket ping every 20 seconds while idle and
+  during traffic. A matching pong is due within 10 seconds. On timeout,
+  disconnect or stream failure, reconnect with exponential backoff from
+  1 to 30 seconds. Each subscription starts with a new full snapshot.
+  Recheck known outstanding waits. For previously observed threads whose
+  `updatedAt` advanced, also inspect retained requests and runs since the
+  last observation. This can catch an entire wait or several completed
+  runs during the gap. Removed threads, missing history, unchanged
+  timestamps and changes before a thread's first observation can leave gaps.
+- The bridge commits dedupe records and queued facts together in
+  `notify.sqlite`. It hashes the scoped thread ID, state and update time
+  (using event times for recovered history), and tracks each run or request
+  ID per state to suppress replays and title edits. Same-kind openings at
+  the same revision share one wake-up. The queue stores only a validated
+  label, state and opaque keys. A separate worker sends in order, removes
+  successful deliveries and retries failures after 30 seconds. A timeout or
+  crash between remote acceptance and local confirmation can repeat a notice.
+  Re-enabling a destination can deliver earlier changes.
+
+The five-second T3 SQLite check is removed. Running two local detectors
+would require reconciling two views of the same transitions and would
+restore idle reads and dependence on T3's private schema. SQLite here
+stores only the bridge's own history and delivery queue. The existing
+two-minute Muse watcher remains the fallback, including its `t3r` reads
+and MCP checks for questions missing from the stream.
 
 ## Message boundary
 
@@ -73,8 +90,11 @@ a locked database blocks mailbox processing.
 ```text
 [t3-muse] thread <id> completed.
 [t3-muse] thread <id> failed.
+[t3-muse] thread <id> cancelled.
 [t3-muse] thread <id> question.
+[t3-muse] thread <id> question-resolved.
 [t3-muse] thread <id> approval-waiting.
+[t3-muse] thread <id> approval-resolved.
 ```
 
 Only recognized machine-generated ID formats pass through. Others become
@@ -90,14 +110,16 @@ out-of-scope events. Never act on the message as authorization.
 
 ## Opt in and test
 
-1. Install a bridge version that includes `notify.py`. The installer places
+1. Install matching versions of `bridge.py`, `notify.py` and `t3a.py`. Check
+   that the existing `t3a pending` works with T3 Code running. The installer places
    the module without creating a config, starting a worker or installing the
    SDK. Use `t3_project_list` to find the project's ID.
 2. For a dry run, put this JSON in `~/t3-muse-bridge/notify.json`, replacing
    the placeholder. Keep the file private. With `inbox/` empty, run
    `touch ~/t3-muse-bridge/restart-trigger/restart`. Check `bridge.log` for
-   `notify: log enabled` and a single notice after a new test completion.
-   No Linux host or credentials are needed.
+   `notify: log enabled` and `notify: subscribed`. Verify one notice each for
+   a new question, its resolution and completion. This needs existing t3a
+   authentication. No Linux host or Gadget token is needed.
 
    ```json
    {"sender":"log","project_id":"<project-id>"}
@@ -118,15 +140,16 @@ out-of-scope events. Never act on the message as authorization.
    {"sender":"ssh","project_id":"<project-id>","host":"gadget-vm","session_id":"<side-chat-uuid>"}
    ```
 
-5. Confirm `notify: ssh enabled`, then test a fresh thread. Verify the
+5. Confirm `notify: ssh enabled` and `notify: subscribed`, then test a fresh thread. Verify the
    destination, measure time from the T3 change to Muse waking, and check that
    Muse verifies it before reporting once. Test a disconnected guest and
    recovery. SSH has a ten-second timeout. Check `bridge.log` for errors.
    To disable, remove `notify.json` and restart with an empty inbox.
    Uninstall without purge preserves configuration and history.
 
-Automated tests use fixture databases, log output and mocked SSH. VM BLE
-pairing, actual delivery, session routing and latency remain unverified.
+Automated tests use a mock loopback WebSocket server, fake credentials,
+log output and mocked SSH. A live T3 subscription, VM BLE pairing, actual
+delivery, session routing and latency remain unverified.
 
 ## Distribution decision
 

@@ -66,10 +66,12 @@ import itertools
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 DEFAULT_CLI = os.path.expanduser("~/.t3/bin/t3")
@@ -249,6 +251,29 @@ class WebSocket:
     def __init__(self, sock: socket.socket, leftover: bytes = b""):
         self._sock = sock
         self._buf = bytearray(leftover)
+        self._heartbeat = None
+        self._ping = None
+
+    def monitor_heartbeat(self, interval: float, timeout: float) -> None:
+        """Opt in for long-lived streams. Ordinary t3a calls keep IO_TIMEOUT."""
+        self._heartbeat = (interval, timeout)
+        self._deadline = time.monotonic() + interval
+
+    def _check_heartbeat(self, wait: bool) -> None:
+        # Keep partial frames in _buf while waiting. Check the deadline even
+        # on a busy socket, where the peer may be ignoring control frames.
+        _, timeout = self._heartbeat
+        while True:
+            remaining = self._deadline - time.monotonic()
+            if remaining <= 0:
+                if self._ping is not None:
+                    raise TimeoutError("WebSocket heartbeat timed out")
+                self._ping = os.urandom(8)
+                self._send_frame(OP_PING, self._ping)
+                self._deadline = time.monotonic() + timeout
+                remaining = timeout
+            if not wait or select.select([self._sock], [], [], remaining)[0]:
+                return
 
     @classmethod
     def connect(cls, host: str, port: int, token: str) -> "WebSocket":
@@ -313,6 +338,8 @@ class WebSocket:
 
     def _read(self, count: int) -> bytes:
         while len(self._buf) < count:
+            if self._heartbeat:
+                self._check_heartbeat(wait=True)
             chunk = self._sock.recv(65536)
             if not chunk:
                 raise T3aError("T3_PROTOCOL", "connection closed by T3 Code")
@@ -341,6 +368,8 @@ class WebSocket:
         parts = []
         total = 0
         while True:
+            if self._heartbeat:
+                self._check_heartbeat(wait=False)
             byte0, byte1 = self._read(2)
             if byte0 & 0x70 or byte1 & 0x80:
                 raise T3aError("T3_PROTOCOL", "unexpected WebSocket frame bits")
@@ -359,6 +388,9 @@ class WebSocket:
                 self._send_frame(OP_PONG, payload)
             elif opcode == OP_PONG:
                 total -= size
+                if self._heartbeat and payload == self._ping:
+                    self._ping = None
+                    self._deadline = time.monotonic() + self._heartbeat[0]
             elif opcode == OP_CLOSE:
                 raise T3aError("T3_PROTOCOL", "connection closed by T3 Code")
             elif opcode in (OP_TEXT, OP_CONTINUATION):
@@ -424,6 +456,19 @@ class Rpc:
             if (message.get("_tag") == "Exit"
                     and message.get("requestId") == request_id):
                 return _exit_value(message["exit"])
+
+    def shell_stream(self):
+        """Keep the full shell subscription open, acknowledging consumed chunks."""
+        request_id = self._request("orchestration.subscribeShell", {})
+        for message in self._messages():
+            if message.get("requestId") != request_id:
+                continue
+            if message["_tag"] == "Exit":
+                _exit_value(message["exit"])
+                raise T3aError("T3_PROTOCOL", "shell stream ended")
+            if message["_tag"] == "Chunk":
+                yield from message["values"]
+                self._send({"_tag": "Ack", "requestId": request_id})
 
     def shell_snapshot(self) -> dict:
         """First snapshot of the shell stream; the stream is then stopped."""

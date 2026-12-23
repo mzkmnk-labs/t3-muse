@@ -88,6 +88,15 @@ is the one step you may run, and only on the user's yes in chat.
 
 Report the results to the user.
 
+## Optional Gadget notifications
+
+Only if the user opts in, follow the starter skill's
+[Gadget setup](docs/gadget-notifications.md) after standard verification.
+The bridge subscribes to the local T3 WebSocket using existing t3a
+authentication. Start with log mode and confirm `notify: subscribed`.
+Keep the two-minute watcher as a fallback. Only the user obtains the
+Gadget token and approves pairing.
+
 ## Also tell the user
 
 **Stopping it.** t3-muse reaches T3 Code by two paths, and each is

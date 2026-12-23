@@ -17,7 +17,7 @@ Muse ──(デバイスチャネル: ファイル読取)──◀ ~/t3-muse-bri
 処理済みリクエストは done/ に保管 (監査用)
 ```
 
-[Gadget 通知](../docs/gadget-notifications.ja.md) は既定で無効。起動時に `notify.json` があれば、別スレッドで T3 の状態を読み取り、変化をログに記録するか、SSH 経由で Linux ホストに通知を依頼する。メールボックスから送信処理は呼び出せない。
+[Gadget 通知](../docs/gadget-notifications.ja.md) は既定で無効。起動時に `notify.json` があれば、既存の t3a 認証で T3 のループバック WebSocket を購読する。切断時は自動で再接続する。別スレッドで状態の変化だけをログに記録するか、SSH 経由で Linux ホストに通知を依頼する。メールボックスから送信処理は呼び出せない。
 
 ## セキュリティ
 

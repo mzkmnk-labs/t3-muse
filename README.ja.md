@@ -24,7 +24,7 @@ Muse がこれらを代わりに行うことはなく、承認や T3 Code の質
 
 ## 構成図
 
-![構成図。ユーザーはチャットで Muse と対話し、Muse は PM として 2 つの経路でタスクを T3 Code に dispatch する。経路1 (操作系・既定): Muse はカスタムコネクタ custom.t3code を通って T3 Connect リレー (HTTPS、OAuth 認可コード＋動的登録、30 日セッション、モード上限あり) に接続し、リレーは環境の公式 MCP サーバー (/mcp) を経由して T3 Code サーバーを操作する。この経路でスレッドの起動・送信・読み取り・一覧を行う。watcher は毎回 MCP で保留中の質問を確認し、ブリッジでの状態取得に失敗したときはスレッド一覧を使う。経路2 (ファイルメールボックス・ブリッジ): Muse がペアデバイス経由で Mac Studio 上のファイルメールボックスにリクエスト JSON を書き、メールボックスが Muse に結果 JSON を返す。bridge.py は inbox をポーリングし、t3r.py、t3w.py、t3a.py に対して許可したコマンドだけ実行する。t3r.py は MCP にない DB 参照を担い、T3 Code 状態 DB を読み取り専用で開く。watcher は 2 分ごとにメールボックス経由で t3r.py の status を取得する。t3a.py はユーザーがチャットで決めた回答だけを、t3 CLI で発行・更新するトークンを使ってループバックの WebSocket で T3 Code の承認待ち・質問待ちへ中継する。承認には --user-approved が必須で、MCP の t3_pending_request は質問への回答のみで承認には答えられないため、この経路を使う。t3w.py は MCP が使えないときのフォールバックで、t3 CLI を通じてスレッド作成・送信を行い、CLI はローカルセッションで T3 Code につながる。T3 Code は DB を読み書きする。別に、メールボックスの restart-trigger に置いたファイルで launchd が番人の restart-bridge.sh を起動し、ブリッジのジョブだけを再起動する。任意の notify.py は 5 秒ごとに DB を読み、SSH 経由でペアリング済みの Linux Gadget に状態だけを送らせる。Muse は報告前にブリッジと MCP で確認する。](docs/architecture.ja.svg)
+![構成図。ユーザーはチャットで Muse と対話し、Muse は PM として 2 つの経路でタスクを T3 Code に dispatch する。経路1 (操作系・既定): Muse はカスタムコネクタ custom.t3code を通って T3 Connect リレー (HTTPS、OAuth 認可コード＋動的登録、30 日セッション、モード上限あり) に接続し、リレーは環境の公式 MCP サーバー (/mcp) を経由して T3 Code サーバーを操作する。この経路でスレッドの起動・送信・読み取り・一覧を行う。watcher は毎回 MCP で保留中の質問を確認し、ブリッジでの状態取得に失敗したときはスレッド一覧を使う。経路2 (ファイルメールボックス・ブリッジ): Muse がペアデバイス経由で Mac Studio 上のファイルメールボックスにリクエスト JSON を書き、メールボックスが Muse に結果 JSON を返す。bridge.py は inbox をポーリングし、t3r.py、t3w.py、t3a.py に対して許可したコマンドだけ実行する。t3r.py は MCP にない DB 参照を担い、T3 Code 状態 DB を読み取り専用で開く。watcher は 2 分ごとにメールボックス経由で t3r.py の status を取得する。t3a.py はユーザーがチャットで決めた回答だけを、t3 CLI で発行・更新するトークンを使ってループバックの WebSocket で T3 Code の承認待ち・質問待ちへ中継する。承認には --user-approved が必須で、MCP の t3_pending_request は質問への回答のみで承認には答えられないため、この経路を使う。t3w.py は MCP が使えないときのフォールバックで、t3 CLI を通じてスレッド作成・送信を行い、CLI はローカルセッションで T3 Code につながる。T3 Code は DB を読み書きする。別に、メールボックスの restart-trigger に置いたファイルで launchd が番人の restart-bridge.sh を起動し、ブリッジのジョブだけを再起動する。任意の notify.py は T3 のローカル WebSocket でイベントを受け取り、SSH 経由でペアリング済みの Linux Gadget に状態だけを送らせる。Muse は報告前にブリッジと MCP で確認する。](docs/architecture.ja.svg)
 
 ユーザーは製品である Muse と対話し、Muse が PM としてタスクを T3 Code に dispatch する。経路は 2 つある。
 
@@ -50,7 +50,7 @@ Muse がこれらを代わりに行うことはなく、承認や T3 Code の質
 - MCP が使えないときはブリッジを使い、状態ファイルの `mcp_fallback` に記録する。`t3a` が失敗したときは MCP と status の待ち件数を使う。確認が不完全な回は報告済み ID を削除しない
 - 有効な状態一覧があり、何も実行中でなく、何も報告しなかった回を idle と数える。idle が 15 回 (約 30 分) 連続すると watcher は自動で無効になり、Muse の次の確認で再び有効になる。自分の cron を無効にできなかった回は、状態ファイルにその印を残して 1 回だけ知らせ、Muse の次の確認が代わりに無効にする
 
-**任意の [Gadget 通知](docs/gadget-notifications.ja.md)。** 既定では無効。対象プロジェクトを指定すると、ブリッジが約 5 秒ごとに Mac 上の DB を確認し、変化があれば SSH 経由でペアリング済み Linux ホストから Muse に通知する。通知にはスレッド本文や指示を含めない。Muse は報告前にブリッジと MCP で確認する。見逃しや MCP だけに現れる質問に備えて watcher は残す。
+**任意の [Gadget 通知](docs/gadget-notifications.ja.md)。** 既定では無効。ブリッジは Mac 上で T3 のループバック WebSocket を購読する。指定プロジェクトの質問・承認待ちの発生と解決、スレッドの完了・失敗・キャンセルを検知し、SSH 経由でペアリング済み Linux ホストから Muse に通知する。切断時は自動再接続して履歴を照合する。通知にはスレッド本文や指示を含めない。Muse は報告前にブリッジと MCP で確認する。見逃しや MCP だけに現れる質問に備えて watcher は残す。
 
 要点:
 
