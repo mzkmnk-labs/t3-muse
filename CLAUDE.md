@@ -19,8 +19,9 @@ bridge's design and security notes, see `bridge/README.md`.
 ## Pull requests
 
 - Change `main` through pull requests only. Never push to it directly.
-- Merge by squash only. Never merge your own PR; merging is the user's
-  decision.
+- Leave the PR open. Only after the user explicitly approves a merge may
+  Muse ask the T3 thread that opened the PR to squash merge it. Muse never
+  merges through its own GitHub access.
 - Before pushing, run every `run:` step in `.github/workflows/ci.yml` locally
   and make them pass. Report the results honestly, including failures and
   anything you skipped.

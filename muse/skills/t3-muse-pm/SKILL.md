@@ -1,6 +1,6 @@
 # T3 Muse PM
 
-Use this skill to run t3-muse day to day once it is set up, with Muse as PM and T3 Code as the implementer: dispatch work, relay approvals and questions, watch progress, merge with the user's approval and keep the setup healthy.
+Use this skill after setup to run t3-muse day to day. Muse manages the work, relays the user's decisions, watches progress and maintains the setup. T3 Code implements the changes and handles merges after the user approves them.
 
 ## Stay current
 
@@ -18,7 +18,7 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - Split the channels by job. Use the official T3 MCP over T3 Connect for operations such as launching, messaging, reading and waiting on threads.
 
-- Use the file mailbox bridge for what MCP cannot do. It reads the T3 database, relays approval and question answers, restarts the daemon and acts as a fallback when Connect is down.
+- Use the file mailbox bridge to read the T3 database, relay approval decisions and question answers, restart the daemon and keep working when Connect is down.
 
 - Run the setup in the T3 Muse Starter skill (muse/skills/t3-muse-starter/, entered from setup.md) first when the bridge or the connector is not in place yet.
 
@@ -48,7 +48,7 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - Keep `t3_thread_wait` calls short. The maximum `timeoutMs` is `45000` (45 seconds). If the wait times out while work is still running, re-arm it with another short call. The relay can cut long requests at around two minutes with HTTP 524.
 
-- Write each brief so a fresh agent can finish without this chat. Include the background, the exact scope, the checks to run, the instruction to open a pull request, and the rule that T3 never merges its own pull requests.
+- Write each brief so a fresh agent can finish without this chat. Include the background, exact scope and checks to run. Tell T3 to open a pull request and wait for a separate merge instruction after the user approves it.
 
 - Pick the thread by what the work is. When the work continues the task a thread is already on, send the follow up to that same thread instead of starting a new one.
 
@@ -60,31 +60,32 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - Never decide an approval or an answer yourself. Detect the pending request, tell the user what is being asked in this chat, and relay only the decision the user makes.
 
-- Answer approvals with t3a answer through the bridge, in the form the T3 Muse Bridge skill gives. Add --user-approved only to relay a decision the user made in this chat, because the flag records that the human decided.
+- Relay the user's answer to a question from this chat through `t3a answer` or MCP `t3_pending_request` with `action: respond`. For MCP, use the same `threadId` and `requestId` as `action: read` and key `answers` by the question IDs from `questions`. Send only the user's answers, once, through one channel. The watcher never responds.
 
-- Check the current tool description before relying on what the MCP pending request respond action can answer. In the build this skill was written against it covers user questions only and cannot approve a permission request, so approvals go through t3a.
+- Check the live tool description. Currently `t3_pending_request` lists, reads and answers user questions only. Relay permission approvals and denials through `t3a answer` with `--user-approved` as the T3 Muse Bridge skill describes. Use this flag only to record the user's explicit decision on that request in this chat. If neither channel supports the request, direct the user to the T3 Code app.
 
-- When t3a pending or answer returns TOKEN_REJECTED, the approval token has expired or been revoked. Renew it as Keep the credentials current describes, then relay the user's answer again.
+- When `t3a pending` or `t3a answer` returns `TOKEN_REJECTED`, renew the token as Keep the credentials current describes. Confirm the request is still pending before retrying a user-approved response.
 
 ## Build the watcher
 
 - Build one watcher for each project goal, the first time a liveness check finds that the goal has none. When the goal has one that is disabled, re-enable it rather than building a second.
 
-- The watcher is a cron owned by the project goal that runs every two minutes. Each run reads t3r status once through the bridge, keeps only the threads of the goal's T3 project, the seeded ones and any other of the project's threads that is waiting, compares them with the watcher's state file, and posts new completions, new failures and newly pending approvals and questions to the chat where you work with the user. Then it saves what it saw. A run with nothing new posts nothing. It only reads and reports. Starting threads, relaying answers and merging stay in this chat, where the user decides.
+- Run the project goal's watcher cron every two minutes. Watch the threads seeded in its state file and any other thread of the project waiting for a decision. Compare each poll with the file, post only new completions, failures and pending requests to the user's chat, then save the state. The watcher only reads and reports. Use the main chat to dispatch work, relay answers and request merges.
 
-- Track pending requests one by one, not by the count in status. When a thread the watcher keeps is waiting, the run also reads t3a pending through the bridge and keeps the request_id of each request it has reported, so a second approval in a thread that never stops waiting is reported too. A run with no usable t3a reply, as when the token has expired, falls back to the counts in status for that run. A request reported from the counts can then be reported once more, with its summary, when t3a works again, which is the safe side.
+- MCP may be the only source that shows a pending question, even when `t3r status` shows no wait. On every run check both `t3a pending` and `t3_pending_request` for watched threads. Combine their results by `request_id` before reporting. A second request in a thread that stays waiting has its own ID and needs its own report.
 
 - The rules it follows are the ones in Monitor, report and merge. The prompt below spells them out, so a run needs nothing from this chat.
 
 - Keep the state file where every run and every later chat can find it, such as a t3-muse folder in the project goal's workspace, with one file per project. Write its path and the cron's name and id into the record this environment keeps across chats, next to the two clocks in Keep the credentials current.
 
-- Write the state file before you create the cron, with cron_id and stop_requested null, an empty reported_requests list and an empty threads object. Once the cron exists, write its id into cron_id before the first run, so a run can disable its own cron. With one thread seeded it looks like this:
+- Before creating the cron, initialize the state file as below with `cron_id` set to null and `threads` empty. Before the first run, fill in the cron ID so the watcher can disable itself. This example shows one seeded thread.
 
 ```json
 {
   "cron_id": "<cron id>",
   "idle_runs": 0,
   "stop_requested": null,
+  "mcp_fallback": false,
   "reported_requests": [],
   "threads": {
     "<thread id>": {"status": "running", "reported": false, "latest_user_message_at": null}
@@ -97,7 +98,8 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 | `cron_id` | The id of the watcher's own cron, the one a run disables. You write it once the cron exists, and the watcher never changes it |
 | `idle_runs` | How many idle runs have come in a row. A run that is not idle sets it to 0, and the watcher disables its cron when it reaches 15. Set it back to 0 whenever you re-enable the cron |
 | `stop_requested` | null, or why a run tried to disable its cron and could not, such as idle or an unreadable state file. The run that sets it posts one line about it, and you disable the cron for it at your next liveness check and set it back to null |
-| `reported_requests` | The request_id of each request from t3a pending that has been posted to the chat. A run adds each new one it reports and drops each one that is no longer pending |
+| `mcp_fallback` | True when the last run had to rely on the bridge for any MCP pending check. Reset to false after a complete MCP check |
+| `reported_requests` | A single list of `request_id` values reported from either source. Keep IDs through partial checks |
 | `threads` | One entry per watched thread, keyed by its thread_id from t3r status |
 | `status` | What the entry last recorded: running for a thread in flight, waiting for one with a pending approval or question, or the status its run ended with, such as completed or failed |
 | `reported` | true once the waiting or ended status in the entry has been posted to the chat, and false while the thread runs |
@@ -113,7 +115,7 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - Create the cron with this environment's scheduling tool. Set it to run every two minutes, `*/2 * * * *` in cron syntax, and make the project goal its owner, so it belongs to the work it watches rather than to one chat. Deliver its results to `<chat>`, so a pending approval reaches the person who decides it. Give it the filled prompt.
 
-- A run needs the paired Mac device channel for the bridge, the T3 MCP connector for the fallback, the GitHub connector for the pull request lookup, and the scheduling tool itself, so that it can disable its own cron when it goes idle or cannot read its state file. When the scheduling tool asks which tools a run may use, grant those four. Where the scheduling tool can be granted in part, grant only what finds and disables a cron, so a run cannot create one or change a prompt.
+- Grant the cron access to the paired Mac for the bridge, the T3 MCP connector for `t3_pending_request` (list and read only) and the fallback thread list, GitHub for pull request lookups, and the scheduling tool to find and disable its own cron. Limit grants to those operations where possible.
 
 - Find out how the scheduling tool lets a run end without posting, and word the prompt's no-report step to match. A watcher that posts every two minutes buries the reports that matter.
 
@@ -127,7 +129,7 @@ Use this skill to run t3-muse day to day once it is set up, with Muse as PM and 
 
 - When the state file has gone missing, write it again as above, with cron_id from the record, and seed it, because the watcher disables itself when it cannot read the file. Treat a state file that holds only stop_requested the same way, because a run leaves that behind when it could neither read the file nor disable its cron.
 
-- A watcher built before cron_id, stop_requested and reported_requests were in the state file still runs the earlier prompt, which misses a second request in a thread that stays waiting. At its next liveness check, give its cron the prompt below, add the three fields to its state file, with cron_id from the record, stop_requested null and reported_requests empty, and check its grant as above.
+- At the next liveness check, replace any older cron prompt with the one below and check its grants. Add missing fields using the defaults above and recover a missing `cron_id` from the record. Preserve existing thread entries and `reported_requests`.
 
 - Give the cron this prompt, with the placeholders filled:
 
@@ -140,31 +142,34 @@ You are <watcher name>, the t3-muse watcher for the T3 project <project title>. 
 
 2. Read t3r status through the t3-muse bridge on the Mac, as the T3 Muse Bridge skill describes. Make a request with argv ["python3", "t3r.py", "status"], timeout 120 and an id no request has used, made of letters, digits and dashes, such as watch, a short tag for the project, the date and the time. Write it into ~/t3-muse-bridge/inbox under a name that starts with a dot, then rename it to the id followed by .json. Wait up to 60 seconds for the reply of the same name in ~/t3-muse-bridge/outbox. Use the reply only when ok is true, exit_code is 0 and stdout parses as JSON whose source is orchestration_v2.
 
-3. If the bridge gave no usable reply, call t3_thread_list through the T3 MCP connector for projectId <project id> with includeSubagents set to true. Collect all pages with those same arguments, passing each nextCursor as cursor until nextCursor is null. If any page fails, change nothing, post nothing and stop. Read a waiting status as a pending request.
+3. If the bridge gave no usable status, call t3_thread_list through the T3 MCP connector for projectId <project id> with includeSubagents set to true. Keep those arguments and pass each nextCursor as cursor until nextCursor is null. If any page fails, discard the incomplete status list. Still check pending requests for the saved threads. With no status, infer no completions, failures or idle runs.
 
-4. Take every thread that has an entry in the state file, wherever status lists it, because the main chat seeds only this project's threads. Take a thread with no entry only when its project_title is <project title>. A run status of preparing, queued, starting, running or waiting means the thread is in flight. Completed, failed, interrupted, cancelled and rolled_back mean its run has ended. Idle means no run is recorded yet. A thread with a pending approval or question counts as waiting, whatever its run status.
+4. Include every thread ID in the state file, even if absent from status. For other threads, require project_title <project title> in t3r status or membership in the project list from step 3. Treat preparing, queued, starting, running and waiting as in flight, and completed, failed, interrupted, cancelled and rolled_back as ended. Idle means no run is recorded yet. A waiting status, a positive pending_approval_count or pending_user_input_count, or any request found in step 5 overrides all other statuses and means waiting.
 
-5. If a thread taken in step 4 is waiting, read t3a pending through the bridge the same way as step 2, with argv ["python3", "t3a.py", "pending"], timeout 120 and another new id, such as the id from step 2 followed by -pending. Use the reply only when ok is true, exit_code is 0 and stdout parses as a JSON list. Keep only the entries whose thread_id is a thread taken in step 4. They are this run's pending list. Each one is a single pending request, with its request_id, kind, summary and answerable, and its thread counts as waiting, whatever its run status.
-   - Without a usable reply, as when the token has expired or been revoked, there is no token or T3 Code is not running, this run has no pending list. Post nothing about it, and report waiting threads from their counts as step 6 describes.
-   - If no thread taken in step 4 is waiting, skip the read. The pending list is then empty on a t3r status read, because status lists every waiting thread, and there is none on an MCP read.
+5. Check both sources on every run before reporting anything.
+   - Read t3a pending once through the bridge as in step 2, with argv ["python3", "t3a.py", "pending"], timeout 120 and a fresh id. Require ok true, exit_code 0 and a JSON list in stdout. Keep only requests whose thread_id is in scope from step 4. Keep request_id, kind, summary, choices and answerable. If this read fails, continue with MCP and the status counts.
+   - For every saved thread and each additional project thread waiting in status or t3a, call MCP t3_pending_request with action: list and that thread's ID as threadId. Check saved threads even when status shows no wait and t3a returns nothing.
+   - For each ID in requestIds, call t3_pending_request with action: read, the same threadId and that ID as requestId. Read each question and its options from questions. Currently MCP only returns questions. Get permission requests from t3a. Never call respond.
+   - If MCP is unavailable or any list or read fails, set mcp_fallback to true for this run. Use t3a pending and t3r status for the affected requests, keep successful MCP results and retry MCP next run. Set mcp_fallback to false after a fully successful check. Do not post a fallback notice.
+   - Use each MCP requestId unchanged as request_id. Combine both sources into one pending list keyed by request_id. Keep the fullest details for each ID. Even a listed ID whose read failed means waiting. Never treat a failed check as an empty list.
 
 6. Update each thread entry in the state file:
-   - Waiting, with requests of the thread in the pending list: report each of them whose request_id is not in reported_requests, add those ids to reported_requests, and save waiting with reported true.
-   - Waiting, with no pending list or none of the thread's requests in it: unless the entry is waiting with reported true, report the pending approval or question from the counts and save waiting with reported true.
+   - For a waiting thread, report each request with details whose request_id is absent from reported_requests, even if the thread was already waiting. Add each reported ID once to reported_requests. Save waiting with reported true.
+   - On entering waiting, use status counts for any kind of request missing from both sources. If all you know is that the thread is waiting, report that once. Do not add IDs to reported_requests until you can report the details.
    - In flight: save running with reported false. This also covers a thread whose entry was ended and reported and that runs again after a follow up. Its next end or request is reported as usual.
    - Ended: if the entry has a latest_user_message_at and this read does not show a later one for the thread, the follow up has not been recorded yet, so leave the entry as it is. Otherwise, unless the entry already records this status with reported true, report it and save the status with reported true. Report completed as a completion, and every other ended status as a failure that names the status and gives last_error.
    - Idle: leave the entry as it is. A new thread reads idle until its first run is recorded.
-   - Missing from a t3r status read: drop the entry if it is waiting, because status lists every waiting thread, and a subagent thread leaves the list once its request is answered. Otherwise leave it as it is. Drop nothing on an MCP read.
+   - If a thread is absent from status and step 5 found no request for it, keep its entry unless it was waiting, t3r status succeeded and both pending checks confirmed the thread has no requests. In that case drop the entry.
 
 7. Give a thread of the project that has no entry one only when it is waiting, as a subagent thread is when it asks for approval. Report its requests the way step 6 does for a waiting thread, and save it as waiting with reported true. Ignore the project's other threads that have no entry.
 
-8. When this run has a pending list, drop from reported_requests each id that is not in it, because that request has been answered or has gone. Without a pending list, leave reported_requests as it is.
+8. Prune reported_requests only after t3a pending succeeded and all MCP pending checks succeeded. Remove only IDs absent from the combined pending list. On a partial run, keep all previous IDs as well as any newly reported ones.
 
 9. For each completed thread with a branch, look up the pull request whose head is that branch in <repository> on GitHub, and give its number and URL when there is one.
 
-10. Post one line per report to <chat>, with the thread's title and thread_id: completed with its pull request, a failure with its status and last_error, or waiting for an approval or an answer, which the user decides in <chat>, or in the T3 Code app when the pending list marks the request answerable false. A report from the pending list also gives the request's kind and its summary, shortened to fit the line. When there is nothing to report, post nothing.
+10. Post one line per report to <chat> with the thread title and thread_id. If status lacks the title, use the ID. Include the pull request for a completion or the status and last_error for a failure. For each pending request, give its request_id when known, its kind and what the user must decide. Include each question and its options or the approval summary. The user decides in <chat> or in the T3 Code app if neither channel can relay it. The answerable flag describes t3a only. When there is nothing new, post nothing.
 
-11. The run is idle when no entry is running or waiting now and it reported nothing. Add 1 to idle_runs on an idle run, and set it to 0 on any other run. When idle_runs reaches 15, disable this cron and post nothing more. If the cron could not be disabled, set stop_requested to idle and post one line saying that the watcher is idle and could not disable its cron, so the main chat will.
+11. The run is idle only when status is available, no entry is running or waiting now and it reported nothing. Add 1 to idle_runs on an idle run, and set it to 0 on any other run. When idle_runs reaches 15, disable this cron and post nothing more. If the cron could not be disabled, set stop_requested to idle and post one line saying that the watcher is idle and could not disable its cron, so the main chat will.
 
 12. Save the state file. Read it again first, keep the version of any thread entry that changed or was added since step 1, because the main chat seeds entries while runs go on, keep cron_id as it is there, and write the rest of this run's result over it in one write.
 ```
@@ -187,19 +192,21 @@ You are <watcher name>, the t3-muse watcher for the T3 project <project title>. 
 
 - Have each run fetch t3r status through the bridge, compare it with the saved state file, report only new completions, new failures and newly pending requests, and then save what it saw. The watcher is a plain poll and never holds t3_thread_wait.
 
-- Have a run that finds a thread of the project waiting also fetch t3a pending through the bridge, and report each request whose request_id it has not reported yet, with its summary. It forgets an id once the request is no longer pending, and falls back to the counts in status for a run without a usable t3a reply. The watcher never renews the token. Your upkeep check does that.
+- Every run must check `t3a pending` and call MCP `t3_pending_request` with `action: list` for every watched thread and `action: read` for each returned ID. Report each `request_id` once across both sources. If MCP fails, use the bridge and record `mcp_fallback` in the state file. If `t3a` fails, use MCP and the status counts. Only the main chat renews tokens.
 
 - Treat a thread as a new incarnation when its entry records it as ended and reported and status shows it running again, as happens after a follow up. Reset reported to false, save it as running, and report its next completion, failure or pending request as usual. A run that starts and ends between two polls never reads running, so this rule is the watcher's safety net and your re-seed before a follow up is the main guard.
 
 - Find the pull request for a finished thread from the branch field in status. Look up the pull request for that head branch on GitHub, and put its number and URL in the report when one exists.
 
-- Fall back to the MCP thread list when the bridge read fails, or when status reports the legacy source, and stay silent when both fail so a transient error never becomes a false report.
+- Fall back to the MCP thread list when the status read fails or reports the legacy source. If both status reads fail, keep checking pending requests for saved threads and report only confirmed requests.
 
-- Count a run as idle only when nothing is active and nothing was reported, and disable the watcher after fifteen consecutive idle runs, about thirty minutes at the two minute interval, so the gap between tasks does not switch it off. Nothing turns it back on except your next liveness check. A run that cannot disable its own cron sets stop_requested in the state file and says so once, and your next liveness check disables it in its place.
+- Count a run as idle only when status is available, nothing is active and nothing was reported, and disable the watcher after fifteen consecutive idle runs, about thirty minutes at the two minute interval, so the gap between tasks does not switch it off. Nothing turns it back on except your next liveness check. A run that cannot disable its own cron sets stop_requested in the state file and says so once, and your next liveness check disables it in its place.
 
 - Verify the continuous integration check runs for the pull request head commit before proposing a merge. The connector pull request status view can miss Actions check runs, and the check-runs API is the reliable source.
 
-- Merge only with the user's approval and use a squash merge. The repository rejects direct pushes to main.
+- Wait for the user's explicit approval to merge. Then ask T3 in the thread that opened the pull request to perform the squash merge. Never use Muse's own GitHub access to merge. Direct pushes to main are blocked.
+
+- The source of truth for the skills is `muse/skills/` in the t3-muse repository. Edit `SKILL.md` in English first and keep `SKILL.ja.md` in sync. After the skill change has merged into `main`, sync the locally installed copies from `main`.
 
 ## Keep the credentials current
 
@@ -247,6 +254,6 @@ You are <watcher name>, the t3-muse watcher for the T3 project <project title>. 
 
 - Use the T3 Code MCP connector for thread operations and waits, and create it with the T3 Muse Starter skill when it does not exist yet.
 
-- Use the GitHub connector to read pull requests and to merge with approval. Use a contents scoped token client only for files under .github/workflows, which the GitHub App cannot push.
+- Use the GitHub connector to look up pull requests and check CI. Send approved merge instructions to the T3 thread that opened the pull request. Reserve the contents-scoped token client for files under `.github/workflows`, which the GitHub App cannot push.
 
 - Use the paired Mac device channel to place files and mailbox requests. It has no shell, so every Mac side action goes through the bridge allowlist, as the T3 Muse Bridge skill describes, or through a plist the user loads once.
