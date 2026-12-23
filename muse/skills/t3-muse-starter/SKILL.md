@@ -10,7 +10,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Read the numbers and behaviors named here as observations from the build they were verified against. T3 Code ships as a fast moving Nightly, so re-check the cheap facts before relying on them, such as the tool schemas in the server tool list, the expiry printed when a token is issued, and how long a held request survives before the relay cuts it.
 
-- Expect the relay to cut a long held request at around two minutes with an HTTP 524, and design every wait to be re-armed rather than held once for a long stretch.
+- Keep `t3_thread_wait` calls short. The maximum `timeoutMs` is `45000` (45 seconds). If the wait times out while work is still running, re-arm it with another short call. The relay can cut long requests at around two minutes with HTTP 524.
 
 ## Understand the shape
 
@@ -82,7 +82,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Run t3a pending and accept an empty list as proof that the local WebSocket round trip works.
 
-- Finish verification with one harmless MCP read such as the project list before dispatching real work.
+- Finish verification with one harmless MCP read before dispatching real work. One page of `t3_project_list` is enough to verify connectivity. To check whether a project is registered, follow the pagination steps in the T3 Muse PM skill's Dispatch work section.
 
 - Once that read passes, write the day the user approved the sign-in and the token's expires_at into the record you keep across chats, as Keep the credentials current in T3 Muse PM describes, so day-to-day work starts with both clocks known.
 
