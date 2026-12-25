@@ -1,5 +1,9 @@
 # t3-muse
 
+[![CI](https://github.com/mzkmnk-labs/t3-muse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mzkmnk-labs/t3-muse/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@mzkmnk-labs/t3-muse)](https://www.npmjs.com/package/@mzkmnk-labs/t3-muse)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 English | [日本語](README.ja.md)
 
 A companion for working with T3 Code from Meta Muse.
@@ -294,13 +298,11 @@ session issued last, because it belongs to the new token.
   allow, including starting threads. Revoke it if the file may have been
   copied.
 
-## How development proceeds
+## Contributing
 
-- First, get the bridge running on the Mac Studio and verify
-  connectivity (bridge-ping)
-- Then open the minimal read-only path
-- Write skills one at a time, as they become necessary, matched to
-  how the system actually behaves
+See the [contributing guide](CONTRIBUTING.md) for development setup and
+tests, and read the [code of conduct](CODE_OF_CONDUCT.md).
+Please [report security vulnerabilities privately](SECURITY.md).
 
 ## License
 

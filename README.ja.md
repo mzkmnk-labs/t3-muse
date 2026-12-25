@@ -1,5 +1,9 @@
 # t3-muse
 
+[![CI](https://github.com/mzkmnk-labs/t3-muse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mzkmnk-labs/t3-muse/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@mzkmnk-labs/t3-muse)](https://www.npmjs.com/package/@mzkmnk-labs/t3-muse)
+[![MIT ライセンス](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 [English](README.md) | 日本語
 
 T3 Code を Meta Muse から扱うためのコンパニオン。
@@ -150,11 +154,10 @@ python3 t3a.py issue-token                        # 再発行するときだけ
 - Muse はユーザーが決めた内容を中継するだけで、自分の判断では何も承認しない
 - トークンは実際の権限を持つ。2 つのスコープで許される操作 (スレッドの開始を含む) はすべて可能なので、ファイルがコピーされた恐れがあれば失効させること
 
-## 開発の進め方
+## 開発への参加
 
-- まずブリッジを Mac Studio で動かし、疎通 (bridge-ping) を確認する
-- 次に読み取り専用の最小経路を通す
-- スキルは必要になったものから、実動作に合わせて1つずつ書く
+開発環境の準備とテストの手順は[貢献ガイド](CONTRIBUTING.md)を参照。参加する前に[行動規範](CODE_OF_CONDUCT.md)も確認してほしい。
+脆弱性を見つけた場合は、[非公開の報告手順](SECURITY.md)に沿って連絡してほしい。
 
 ## ライセンス
 

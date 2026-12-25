@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a change to t3-muse.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please keep tokens, personal paths and private URLs out of this public issue.
+        [Report security vulnerabilities privately](https://github.com/mzkmnk-labs/t3-muse/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Tell us what you want to do and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What change would help?
+      description: A short example of how you'd use it is welcome.
+    validations:
+      required: true

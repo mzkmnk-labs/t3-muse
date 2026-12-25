@@ -5,8 +5,7 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 # A new push to a pull request cancels its older run. Pushes to main get a
 # group of their own each, so none of them is ever cancelled.
@@ -23,6 +22,8 @@ defaults:
 jobs:
   test:
     name: test (${{ matrix.name }})
+    permissions:
+      contents: read
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:

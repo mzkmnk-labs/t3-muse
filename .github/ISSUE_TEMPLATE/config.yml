@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/mzkmnk-labs/t3-muse/security/advisories/new
+    about: Send security concerns directly to the maintainers.
+  - name: Documentation (English)
+    url: https://github.com/mzkmnk-labs/t3-muse#readme
+    about: Start here for setup, usage and troubleshooting.
+  - name: ドキュメント（日本語）
+    url: https://github.com/mzkmnk-labs/t3-muse/blob/main/README.ja.md
+    about: セットアップの手順や使い方を確認できます。
