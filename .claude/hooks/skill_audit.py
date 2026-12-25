@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
-"""Audit whether the three t3-muse skills kept up with this branch.
+"""Audit whether the t3-muse skills kept up with this branch.
 
-muse/skills/t3-muse-starter/SKILL.md (setup), muse/skills/t3-muse-pm/SKILL.md
-(day to day operation) and muse/skills/t3-muse-bridge/SKILL.md (using the
-bridge) describe the bridge, the tools, the installer, the docs and the setup
-steps, but nothing forces a change to one of those to touch a skill as well, so
-the skills and what they describe drift apart silently. This compares the
-branch with origin/main and reports drift when a path the skills describe has
-changed and none of the SKILL.md files has.
+Compare the branch with origin/main and report drift when a path the skills
+describe has changed and none of the SKILL.md files in SKILL_PATHS has.
 
   --check                    report for people; exit 0 clean, 1 drift, 2 usage or git error
   --hook post-tool [FAMILY]  Claude Code PostToolUse hook for a git commit or gh pr create
@@ -32,6 +27,7 @@ SKILL_PATHS = (
     "muse/skills/t3-muse-starter/SKILL.md",  # setup
     "muse/skills/t3-muse-pm/SKILL.md",  # day to day operation
     "muse/skills/t3-muse-bridge/SKILL.md",  # using the bridge
+    "muse/skills/t3-muse-sync/SKILL.md",  # updating installed skills
 )
 GIT_TIMEOUT_SECONDS = 10
 

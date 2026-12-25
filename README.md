@@ -133,11 +133,29 @@ Key points:
 
 After CI passes and the user approves the merge, Muse asks the T3 thread
 that opened the pull request to squash merge it. Muse never merges through
-its own GitHub access. The skills in this repository are authoritative.
-Sync installed copies from `main` after the changes merge.
+its own GitHub access.
 
 The Muse GitHub App cannot push files under `.github/workflows/`.
 Those pushes use a dedicated PAT.
+
+## Updating Muse skills
+
+After a t3-muse merge or release, ask Muse to **check for t3-muse skill
+updates**. T3 Muse PM can suggest a check when it spots a difference.
+It leaves installed skills alone during a task.
+
+To apply updates, send Muse the following request. It also works if your
+setup predates [T3 Muse Sync](muse/skills/t3-muse-sync/SKILL.md).
+
+```text
+Read https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/muse/skills/t3-muse-sync/SKILL.md and sync my t3-muse skills, adding Sync if missing.
+```
+
+Sync compares all four skills with one commit on `main` or a release you
+specify. It summarizes changes, shows you any possible local edits and
+asks before replacing them. It verifies the installed files by SHA-256
+and reports each skill as up-to-date, updated or needing your decision.
+The Mac bridge and tools stay as they are.
 
 ## Layout
 
@@ -146,9 +164,10 @@ Those pushes use a dedicated PAT.
 | `bridge/` | The always-on Mac bridge (path 2). Receives requests through the file mailbox via the paired device and runs allowlisted commands. Can also send optional notifications (design notes in `bridge/README.md`) |
 | `tools/` | Our own Mac-side tools, run by the bridge (path 2). `t3r.py` is a minimal read-only reader for T3 Code's state database (`schema` / `health` / `status`). `t3w.py` sends task requests through T3's bundled `t3 thread` CLI when the MCP is unavailable (`start` / `send` / `show` / `list` / `add-project`). `t3a.py` relays the user's answers to T3's pending approvals and questions (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`, `package.json` | The npm package `@mzkmnk-labs/t3-muse`: a Node CLI with no dependencies that installs the bridge and tools on the Mac (`install` / `status` / `uninstall`) |
-| `muse/skills/t3-muse-starter/` | The custom Muse skill for setting up t3-muse from scratch: the bridge, the MCP connector and verification. [setup.md](setup.md) has Muse place this one, and its last step places the PM and bridge skills |
+| `muse/skills/t3-muse-starter/` | The custom Muse skill for setting up t3-muse from scratch: the bridge, the MCP connector and verification. [setup.md](setup.md) has Muse place this one, and its last step places the PM, Bridge and Sync skills |
 | `muse/skills/t3-muse-pm/` | The custom Muse skill for running t3-muse day to day, with Muse as PM and T3 Code as the implementer: dispatching, relaying approvals and questions, monitoring, merging and maintenance |
 | `muse/skills/t3-muse-bridge/` | The custom Muse skill for using the bridge: the request and reply format, each allowlisted command with its arguments and errors, and restarting and stopping the daemon |
+| `muse/skills/t3-muse-sync/` | Checks, updates and verifies installed Muse skills against this repository, including Sync itself |
 
 ## Manual setup
 

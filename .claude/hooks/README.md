@@ -2,16 +2,16 @@
 
 English | [日本語](README.ja.md)
 
-An internal tool that keeps the three Muse skills, `muse/skills/t3-muse-starter/SKILL.md` (setup), `muse/skills/t3-muse-pm/SKILL.md` (day-to-day operation) and `muse/skills/t3-muse-bridge/SKILL.md` (using the bridge), and the docs and code they describe from drifting apart silently. The skills describe how the bridge, the tools, the installer, the diagrams, the READMEs and the setup steps behave. Changing one of those doesn't force anyone to fix a skill too. A surface that has changed while none of the skills has is called drift, and this hook tells Claude about it at commit time, at PR creation, and at the end of a turn.
+This internal tool checks the Muse skills in `muse/skills/` against the docs and code they describe. It covers `t3-muse-starter` (setup), `t3-muse-pm` (day-to-day operation), `t3-muse-bridge` (using the bridge) and `t3-muse-sync` (updating installed skills). When a surface changes and none of the skills does, the hook reports drift to Claude at commit time, at PR creation and at the end of a turn.
 
 ## What it does
 
-It computes the change set since the merge base of the current branch and `origin/main`. The set covers tracked changes that are committed, staged or unstaged. When a surface area has changed and none of the three `SKILL.md` files is in the set, it reports drift. A change to at least one of the three counts as updating the skills. The surface is shared, so the audit doesn't decide which skill a path belongs to; that is left to whoever makes the change.
+It computes the change set since the merge base of the current branch and `origin/main`. The set covers tracked changes that are committed, staged or unstaged. When a surface area has changed and none of the guarded `SKILL.md` files is in the set, it reports drift. A change to any of them counts as updating the skills. The surface is shared, so the audit doesn't decide which skill a path belongs to. Whoever makes the change decides.
 
 - Surface: `bridge/`, `tools/`, `installer/`, `docs/`, `README.md`, `README.ja.md`, `setup.md`, `setup.ja.md`
 - Left out: `muse/skills/`, `.claude/` (this audit and its wiring), and tests (`test_*`, `*_test.*`, anything under `tests/`)
 
-The surface table lives in one place, `SKILL_SURFACE` in `skill_audit.py`, and the three guarded files are `SKILL_PATHS` beside it. A `skill.yaml` change alone doesn't count.
+The surface table lives in one place, `SKILL_SURFACE` in `skill_audit.py`, and the guarded files are `SKILL_PATHS` beside it. A `skill.yaml` change alone doesn't count.
 
 ## When it fires
 
@@ -82,4 +82,4 @@ CI runs the same check on pull requests, as the last step of the Ubuntu job. It 
 
 - It doesn't run `git fetch`. It uses the local `origin/main` as the base, so when that is stale it can count changes that already landed on main as changes on the branch.
 - It audits the checkout the script sits in, which is the project the session started in. If the session enters a worktree partway through, `$CLAUDE_PROJECT_DIR` still points at the original place, so the audit doesn't follow. T3 starts its sessions inside the worktree, so this gap doesn't arise there.
-- A change that really doesn't affect any skill still counts as drift on its branch until one of the three `SKILL.md` files changes, and Stop keeps one turn going each time. In that case, say in the PR description that the skills aren't affected, and finish as usual.
+- A change that really doesn't affect any skill still counts as drift on its branch until one of the guarded `SKILL.md` files changes, and Stop keeps one turn going each time. In that case, say in the PR description that the skills aren't affected, and finish as usual.

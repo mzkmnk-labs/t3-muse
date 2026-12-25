@@ -1,0 +1,5 @@
+name: "t3-muse-sync"
+title: "T3 Muse Sync"
+description: "Check or update installed t3-muse skills after a merge, a release or a report of version drift. Summarize repository changes, ask before replacing local edits and verify each installed file by SHA-256."
+category: "Work and knowledge"
+include_in_prompt: false

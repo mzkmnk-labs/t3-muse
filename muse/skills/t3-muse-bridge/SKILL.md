@@ -77,7 +77,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 
 - finished_at is the Mac's local time with its UTC offset.
 
-- When a reply disagrees with this skill, go by the reply and say so in chat.
+- When a reply disagrees with this skill, go by the reply and say so in chat. Suggest T3 Muse Sync (`muse/skills/t3-muse-sync/`) to check for outdated skills. Skill updates happen in Muse and require no mailbox request or bridge restart.
 
 - A tool file missing from ~/t3-muse-tools shows as ok true with exit_code 2 and python's can't open file message in stderr.
 

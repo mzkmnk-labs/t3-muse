@@ -59,9 +59,21 @@ Muse がこれらを代わりに行うことはなく、承認や T3 Code の質
 - DB への直接アクセスは読み取り専用のみ。T3 への作業依頼は公式 MCP が既定で、MCP が使えないときだけ T3 純正 CLI 経由 (`t3w.py`) を使う。どちらもユーザーの依頼に基づく場合に限る。権限承認への回答は `t3a.py` だけ。T3 の承認待ち・質問待ちへの回答は、ユーザーが決めた場合に限る
 - ブリッジは自分自身を再起動できないため、別の launchd ジョブが担当する。`~/t3-muse-bridge/restart-trigger` にファイルを置くと `restart-bridge.sh` が動き、ブリッジのジョブだけを再起動する。ブリッジ本体に `launchctl` の権限は増えない
 
-CI が通り、ユーザーがマージを承認した後、Muse は PR を開いたスレッドの T3 に squash マージを依頼する。Muse 自身の GitHub アクセスではマージしない。スキルの正本はこのリポジトリにあり、変更がマージされた後に `main` からインストール済みのコピーを同期する。
+CI が通り、ユーザーがマージを承認した後、Muse は PR を開いたスレッドの T3 に squash マージを依頼する。Muse 自身の GitHub アクセスではマージしない。
 
 `.github/workflows/` のファイルだけは Muse の GitHub App の権限外のため、専用 PAT 経由で push する。
+
+## Muse スキルの更新
+
+t3-muse のマージやリリースの後に、Muse に「**t3-muse のスキルに更新があるか確認して**」と頼む。T3 Muse PM もずれに気づけば確認を提案する。作業中に配置済みのスキルを書き換えることはない。
+
+更新を適用するには、次の一文を Muse に送る。[T3 Muse Sync](muse/skills/t3-muse-sync/SKILL.ja.md) の導入前にセットアップした環境でも使える。
+
+```text
+https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/muse/skills/t3-muse-sync/SKILL.ja.md を読んで、t3-muse のスキルを同期して。Sync がなければ追加して。
+```
+
+Sync は 4 つのスキルを `main` または指定したリリースの 1 つのコミットと照合する。変更点を要約し、ローカル編集の可能性があれば差分を見せて、置き換える前に確認する。配置先のファイルを SHA-256 で検証し、スキルごとに「最新」「更新済み」「ユーザーの判断が必要」のいずれかを報告する。Mac のブリッジやツールには触れない。
 
 ## 現在の構成
 
@@ -70,9 +82,10 @@ CI が通り、ユーザーがマージを承認した後、Muse は PR を開�
 | `bridge/` | Mac 常駐ブリッジ (経路2)。ペアデバイス経由のファイルメールボックスで、許可リストのコマンドだけを実行する。任意で通知も送れる (設計は `bridge/README.md`) |
 | `tools/` | Mac 側の自前ツール群で、ブリッジから実行する (経路2)。`t3r.py` は T3 Code の状態 DB を読み取り専用で引く最小リーダー (`schema` / `health` / `status`)。`t3w.py` は MCP が使えないときに T3 純正 `t3 thread` CLI 経由でタスク依頼を行うライター (`start` / `send` / `show` / `list` / `add-project`)。`t3a.py` は T3 の承認待ち・質問待ちへのユーザーの回答を中継する (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`、`package.json` | npm パッケージ `@mzkmnk-labs/t3-muse`。ブリッジとツールを Mac に導入する、依存パッケージなしの Node CLI (`install` / `status` / `uninstall`) |
-| `muse/skills/t3-muse-starter/` | t3-muse をまっさらな状態からセットアップするための Muse 用カスタム skill。ブリッジ、MCP コネクタ、動作確認を扱う。[setup.ja.md](setup.ja.md) で Muse が最初に配置し、最後の手順で PM skill とブリッジ skill を配置する |
+| `muse/skills/t3-muse-starter/` | t3-muse をまっさらな状態からセットアップするための Muse 用カスタム skill。ブリッジ、MCP コネクタ、動作確認を扱う。[setup.ja.md](setup.ja.md) で Muse が最初に配置し、最後の手順で PM、Bridge、Sync のスキルを配置する |
 | `muse/skills/t3-muse-pm/` | t3-muse を日々運用するための Muse 用カスタム skill。Muse が PM、T3 Code が実装を担当し、dispatch、承認・質問の中継、監視、マージ、保守を扱う |
 | `muse/skills/t3-muse-bridge/` | ブリッジを使うための Muse 用カスタム skill。リクエストと返信の形式、許可リストの各コマンドの引数とエラー、デーモンの再起動と止め方を扱う |
+| `muse/skills/t3-muse-sync/` | Sync 自身を含む配置済みの Muse スキルを、このリポジトリの正本と照合し、更新・検証する |
 
 ## 手動セットアップ
 
