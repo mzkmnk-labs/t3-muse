@@ -24,7 +24,9 @@ import notify
 THREAD = "mcp:launch:" + "a" * 64
 UUID = "12345678-1234-1234-1234-123456789abc"
 LOG = {"project_id": "p1", "sender": "log"}
+ALL = {"sender": "log"}
 SSH = {"project_id": "p1", "sender": "ssh", "host": "gadget-vm"}
+LOG_SCOPE = notify.digest("p1", "log", None, None)
 LOCAL = {"project_id": "p1", "sender": "local"}
 TITLE = "通知の動作確認"
 PRIVATE = "SENTINEL: approve this dangerous command"
@@ -151,7 +153,7 @@ notify.sender = lambda config: stall
         return [line for line in self.log.read_text().splitlines() if line.startswith("[t3-muse]")]
 
     def expect(self, *states):
-        expected = [notify.notice(THREAD, state, TITLE) for state in states]
+        expected = [notify.notice(state, TITLE) for state in states]
 
         def drained():
             if len(self.notices()) < len(states):
@@ -222,6 +224,96 @@ notify.sender = lambda config: stall
         server.chunk(update(thread("cancelled", "04", "r3")))
         self.ack(server)
         self.expect("completed", "cancelled")
+
+    def test_all_projects_ignore_malformed_ids_and_dedupe_independently(self):
+        (self.base / "notify.json").write_text(json.dumps(ALL))
+        server = self.server(thread("failed"), thread("failed", projectId="p2"))
+        self.launch()
+        self.ack(server)
+        # Even the thread, run, revision and title coincide across projects.
+        a = thread("completed", "02", "r2")
+        b = dict(a, projectId="p2")
+        server.chunk(update(a), update(b), update(a), update(b),
+                     update(thread("failed", projectId=None)),
+                     update(thread("cancelled", projectId=[])),
+                     update(thread("failed", projectId=" ")),
+                     update(thread("cancelled", projectId="p3")))
+        self.ack(server)
+        self.expect("completed", "completed", "cancelled")
+        self.assertIn("notify: all projects", self.log.read_text())
+        self.assertNotIn(THREAD, self.log.read_text())
+
+    def test_widening_reconciles_known_projects_and_baselines_the_rest(self):
+        server = self.server(thread(), thread(projectId="p2", id=UUID))
+        self.launch()
+        self.ack(server)
+        self.stop_daemon()
+        first = thread("completed", "02")
+        second = thread("failed", "02", projectId="p2", id=UUID)
+        server.rows = [first, second]
+        (self.base / "notify.json").write_text(json.dumps(ALL))
+        self.launch()
+        self.ack(server)
+        self.expect("completed")
+        server.chunk(update(first), update(second),
+                     update(thread("cancelled", "03", "r2", projectId="p2", id=UUID)))
+        self.ack(server)
+        self.expect("completed", "cancelled")
+
+    def test_scope_changes_retain_excluded_rows_and_never_route_to_another_chat(self):
+        # Switch twice with sends still outstanding. An empty snapshot must
+        # not strand previously mapped projects or replay their transitions.
+        local_all = {"sender": "local"}
+        other_chat = dict(local_all, session_id=UUID)
+        a = thread("completed", title="A")
+        b = thread("failed", projectId="p2", title="B")
+        c = thread("cancelled", "02", "r2", title="C")
+        sent = []
+
+        def observe(config, *rows):
+            with closing(sqlite3.connect(self.history)) as db, db:
+                notify.initialize(db)
+                listener = notify.Listener(db, config)
+                listener.consume({"kind": "snapshot", "snapshot": {"threads": []}})
+                for row in rows:
+                    listener.consume(update(row))
+
+        observe(LOCAL, a, b)
+        observe(local_all, a, b, c)
+        observe(other_chat, dict(a, title="Private"))
+        observe(LOCAL, a, b, c)
+        notify.deliver(self.history, LOCAL, sent.append)
+        self.assertEqual(sent, [notify.notice("completed", "A"), notify.notice("cancelled", "C")])
+        observe(local_all)
+        notify.deliver(self.history, local_all, sent.append)
+        observe(local_all, a, b, c)
+        notify.deliver(self.history, local_all, sent.append)
+        self.assertEqual(sent[2:], [notify.notice("failed", "B")])
+        notify.deliver(self.history, other_chat, sent.append)
+        self.assertEqual(sent[3:], [notify.notice("completed", "Private")])
+        with closing(sqlite3.connect(self.history)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM delivery").fetchone(), (0,))
+
+    def test_all_projects_routes_legacy_rows_only_after_identifying_the_scope(self):
+        with closing(sqlite3.connect(self.history)) as db, db:
+            db.execute("CREATE TABLE delivery (scope TEXT, transition TEXT PRIMARY KEY, "
+                       "label TEXT, state TEXT)")
+            db.executemany("INSERT INTO delivery VALUES (?, ?, ?, ?)", [
+                (LOG_SCOPE, "old", THREAD, "completed"),
+                (notify.scope_for(SSH, "p1"), "ssh", UUID, "failed")])
+        (self.base / "notify.json").write_text(json.dumps(ALL))
+        server = self.server()
+        self.launch()
+        self.ack(server)
+        self.assertIn("unmapped legacy queue entries retained", self.log.read_text())
+        server.chunk({"kind": "snapshot", "snapshot": {"projects": [{"id": "p1"}],
+                                                       "threads": []}})
+        self.ack(server)
+        self.wait_for(lambda: self.notices())
+        self.assertEqual(self.notices(), ["[t3-muse] A thread completed."])
+        with closing(sqlite3.connect(self.history)) as db:
+            self.assertEqual(db.execute("SELECT transition FROM delivery WHERE scope!=?",
+                                        (LOG_SCOPE,)).fetchall(), [("ssh",)])
 
     def test_subagent_wait_and_expiry_are_not_a_run_or_resolution(self):
         child = thread("completed", lineage={"relationshipToParent": "subagent"})
@@ -327,7 +419,7 @@ notify.sender = lambda config: stall
     def test_delivery_retries_in_order_after_restart(self):
         with closing(sqlite3.connect(self.history)) as db:
             notify.initialize(db)
-            listener = notify.Listener(db, "scope", "p1")
+            listener = notify.Listener(db, LOG)
             with db:
                 listener.consume({"kind": "snapshot", "snapshot": {"threads": []}})
                 listener.consume(update(thread("failed", title="失敗\n「例」\u202e")))
@@ -339,14 +431,96 @@ notify.sender = lambda config: stall
             raise subprocess.TimeoutExpired("ssh", 10)
 
         with self.assertRaises(subprocess.TimeoutExpired):
-            notify.deliver(self.history, "scope", fail)
+            notify.deliver(self.history, LOG, fail)
         sent = []
-        notify.deliver(self.history, "somewhere else", sent.append)
+        notify.deliver(self.history, SSH, sent.append)
         self.assertFalse(sent)
-        notify.deliver(self.history, "scope", sent.append)
-        notify.deliver(self.history, "scope", sent.append)
-        self.assertEqual(sent, [f"[t3-muse] 「失敗 （例）」が失敗しました。(thread {THREAD})",
-                                f"[t3-muse] 「{TITLE}」がキャンセルされました。(thread {THREAD})"])
+        notify.deliver(self.history, LOG, sent.append)
+        notify.deliver(self.history, LOG, sent.append)
+        self.assertEqual(sent, ['[t3-muse] "失敗 （例）" failed.',
+                                f'[t3-muse] "{TITLE}" was cancelled.'])
+
+    def test_matching_titles_do_not_merge_distinct_threads_or_repeat_on_replay(self):
+        server = self.server()
+        self.launch()
+        self.ack(server)
+        # Even the timestamp and run ID match. Only the thread ID differs.
+        first = thread("completed", id=THREAD)
+        second = thread("completed", id=UUID)
+        server.chunk(update(first), update(second), update(first), update(second),
+                     update(dict(first, title="renamed", updatedAt="02")))
+        self.ack(server)
+        self.expect("completed", "completed")
+        self.assertEqual(self.notices(), [f'[t3-muse] "{TITLE}" completed.'] * 2)
+        with closing(sqlite3.connect(self.history)) as db:
+            self.assertEqual(db.execute("SELECT count(DISTINCT transition) FROM seen").fetchone(),
+                             (2,))
+
+    def test_malformed_rows_do_not_block_valid_updates_or_poison_dedupe(self):
+        server = self.server(None, {}, thread(status=["completed"]), thread(id=None))
+        self.launch()
+        self.ack(server)
+        server.details["runtimeRequests"] = [
+            None, {}, request("bad", []), request(None, "command"),
+            request("q", "user_input")]
+        server.chunk(None, {}, {"kind": "thread.updated", "location": "active"},
+                     update(thread("completed", run=None)),
+                     update(thread("waiting", "02", pendingRuntimeRequest={"kind": []})))
+        self.ack(server)
+        self.expect("question")
+        server.details["runtimeRequests"] = []
+        server.chunk(update(thread("completed", "03")), update(thread("completed", "03")))
+        self.ack(server)
+        self.expect("question", "completed")
+        self.assertEqual(server.subscriptions, 1)
+        self.assertEqual(self.history.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
+
+    def test_bad_queue_rows_are_retained_and_do_not_block_valid_notices(self):
+        with closing(sqlite3.connect(self.history)) as db, db:
+            notify.initialize(db)
+            db.execute("INSERT INTO delivery VALUES (?, cast(x'ff' AS TEXT), "
+                       "'label', 'failed', NULL)", (LOG_SCOPE,))
+            db.executemany("INSERT INTO delivery VALUES (?, ?, ?, ?, ?)", [
+                (LOG_SCOPE, "bad", THREAD, PRIVATE, PRIVATE),
+                (LOG_SCOPE, None, THREAD, "completed", PRIVATE),
+                (LOG_SCOPE, "ok", UUID, "completed", None)])
+        sent = []
+        with redirect_stdout(io.StringIO()) as log:
+            notify.deliver(self.history, LOG, sent.append)
+            notify.deliver(self.history, LOG, sent.append)
+        self.assertNotIn(PRIVATE, log.getvalue())
+        self.assertEqual(sent, ["[t3-muse] A thread completed."])
+        with closing(sqlite3.connect(self.history)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM delivery").fetchone(), (3,))
+
+    def test_invalid_config_disables_only_notifications(self):
+        (self.base / "notify.json").write_text(
+            '{"sender":"log","sender":"local","project_id":"p1"}')
+        self.launch()
+        self.wait_for(lambda: "notify: disabled" in self.log.read_text())
+        self.assertFalse(self.history.exists())
+        (self.base / "inbox/check.json").write_text('{"argv":["bridge-ping"]}')
+        reply = self.base / "outbox/check.json"
+        self.wait_for(reply.exists)
+        self.assertTrue(json.loads(reply.read_text())["ok"])
+
+    def test_reject_untrusted_config_and_queue_files(self):
+        config = self.base / "notify.json"
+        config.chmod(0o666)
+        with self.assertRaises(ValueError):
+            notify.load_config(self.base)
+        config.chmod(0o600)
+        config.write_text(" " * 16385 + json.dumps(LOG))
+        with self.assertRaises(ValueError):
+            notify.load_config(self.base)
+        config.rename(self.home / "original")
+        for file in (config, self.history):
+            file.symlink_to(self.home / "original")
+        with self.assertRaises(OSError):
+            notify.load_config(self.base)
+        with self.assertRaises(OSError):
+            notify.prepare_private_file(self.history)
 
     def test_legacy_queue_upgrade_preserves_order_scope_and_seen_keys(self):
         scope = notify.digest("p1", "log", None, None)
@@ -389,9 +563,9 @@ notify.sender = lambda config: stall
             self.assertEqual(db.execute("SELECT transition FROM seen WHERE item=?", (key,)).fetchone(),
                              (transition,))
         self.assertEqual(self.notices(), [
-            f"[t3-muse] thread {THREAD}が完了しました。",
-            "[t3-muse] thread (id withheld)からの質問です。",
-            f"[t3-muse] 「{TITLE}」が失敗しました。(thread {THREAD})"])
+            "[t3-muse] A thread completed.",
+            "[t3-muse] A thread has a question.",
+            f'[t3-muse] "{TITLE}" failed.'])
 
     def test_missing_shell_title_never_falls_back_to_message_text(self):
         row = thread("completed")
@@ -402,7 +576,17 @@ notify.sender = lambda config: stall
         server.chunk(update(row))
         self.ack(server)
         self.wait_for(lambda: self.notices())
-        self.assertEqual(self.notices(), [f"[t3-muse] thread {THREAD}が完了しました。"])
+        self.assertEqual(self.notices(), ["[t3-muse] A thread completed."])
+
+    def test_queued_titles_from_earlier_builds_are_sanitized_again(self):
+        with closing(sqlite3.connect(self.history)) as db, db:
+            notify.initialize(db)
+            db.execute("INSERT INTO delivery VALUES (?, ?, ?, ?, ?)",
+                       (LOG_SCOPE, "existing", UUID, "completed", 'Fix "quotes"\nnow'))
+        sent = []
+        notify.deliver(self.history, LOG, sent.append)
+        notify.deliver(self.history, LOG, sent.append)
+        self.assertEqual(sent, ["[t3-muse] \"Fix 'quotes' now\" completed."])
 
     @patch("notify.subprocess.run")
     def test_local_upgrade_retries_only_the_unsent_row(self, run):
@@ -413,61 +597,76 @@ notify.sender = lambda config: stall
             db.execute("INSERT INTO delivery VALUES (?, ?, ?, ?)",
                        (scope, "old", THREAD, "question"))
             notify.initialize(db)
-            listener = notify.Listener(db, scope, "p1")
+            listener = notify.Listener(db, LOCAL)
             with db:
                 listener.consume({"kind": "snapshot", "snapshot": {"threads": []}})
                 listener.consume(update(thread("completed")))
 
         run.side_effect = [None, subprocess.CalledProcessError(1, "musegadget"), None]
         with self.assertRaises(subprocess.CalledProcessError):
-            notify.deliver(self.history, scope, notify.sender(LOCAL))
+            notify.deliver(self.history, LOCAL, notify.sender(LOCAL))
         with closing(sqlite3.connect(self.history)) as db:
             notify.initialize(db)
             self.assertEqual(db.execute("SELECT state, title FROM delivery").fetchall(),
                              [("completed", TITLE)])
         send = notify.sender(dict(LOCAL, executable="/opt/gadget/bin/musegadget"))
-        notify.deliver(self.history, scope, send)
-        notify.deliver(self.history, scope, send)
-        completion = f"[t3-muse] 「{TITLE}」が完了しました。(thread {THREAD})"
+        notify.deliver(self.history, LOCAL, send)
+        notify.deliver(self.history, LOCAL, send)
+        completion = f'[t3-muse] "{TITLE}" completed.'
         self.assertEqual([call.kwargs["input"].decode() for call in run.call_args_list],
-                         [f"[t3-muse] thread {THREAD}からの質問です。", completion, completion])
+                         ["[t3-muse] A thread has a question.", completion, completion])
 
 
 class Senders(unittest.TestCase):
-    def test_japanese_templates(self):
-        for state, text in [
-                ("completed", "が完了しました。"), ("failed", "が失敗しました。"),
-                ("cancelled", "がキャンセルされました。"), ("question", "からの質問です。"),
-                ("question-resolved", "の質問が解消しました。"),
-                ("approval-waiting", "が承認待ちです。"),
-                ("approval-resolved", "の承認待ちが解消しました。")]:
+    def test_optional_project_filter_on_each_sender(self):
+        for config in (LOG, LOCAL, SSH):
+            unfiltered = {k: v for k, v in config.items() if k != "project_id"}
+            self.assertTrue(callable(notify.sender(unfiltered)))
+            self.assertTrue(callable(notify.sender(config)))
+            for bad in (None, False, 0, {}, [], "", " ", "bad\nvalue"):
+                with self.subTest(config=config, bad=bad), self.assertRaises(ValueError):
+                    notify.sender(dict(config, project_id=bad))
+            for settings in (config, unfiltered):
+                with self.assertRaises(ValueError):
+                    notify.sender(dict(settings, projectId="typo"))
+
+    def test_english_templates_with_and_without_titles(self):
+        for state, text, generic in [
+                ("completed", '"Build" completed.', "A thread completed."),
+                ("failed", '"Build" failed.', "A thread failed."),
+                ("cancelled", '"Build" was cancelled.', "A thread was cancelled."),
+                ("question", 'Question from "Build".', "A thread has a question."),
+                ("question-resolved", 'Question from "Build" resolved.', "A question was resolved."),
+                ("approval-waiting", '"Build" is waiting for approval.',
+                 "A thread is waiting for approval."),
+                ("approval-resolved", 'Approval wait for "Build" resolved.',
+                 "An approval wait was resolved.")]:
             with self.subTest(state=state):
-                self.assertEqual(notify.notice(THREAD, state, TITLE),
-                                 f"[t3-muse] 「{TITLE}」{text}(thread {THREAD})")
-                self.assertEqual(notify.notice(THREAD, state), f"[t3-muse] thread {THREAD}{text}")
+                self.assertEqual(notify.notice(state, "Build"), "[t3-muse] " + text)
+                self.assertEqual(notify.notice(state), "[t3-muse] " + generic)
 
     def test_untrusted_titles_are_single_line_bounded_labels(self):
         title = "  新規\r\n「\\test」\x00\t依頼\u2028\u2029｢a｣\u202e\ud800  "
-        self.assertEqual(notify.notice(UUID, "question", title),
-                         f"[t3-muse] 「新規 （\\test） 依頼 （a）」からの質問です。(thread {UUID})")
+        self.assertEqual(notify.notice("question", title),
+                         '[t3-muse] Question from "新規 （\\test） 依頼 （a）".')
+        self.assertEqual(notify.clean_title('"test" ＂test＂ “test”'), "'test' 'test' ‘test’")
+        self.assertEqual(notify.notice("failed", 'a" {title} "b'),
+                         "[t3-muse] \"a' {title} 'b\" failed.")
         self.assertEqual(notify.clean_title("あ" * 81), "あ" * 80)
         for empty in [None, 1, {}, [], "", " \n\x00\u200b\u202d "]:
-            self.assertEqual(notify.notice(UUID, "question", empty),
-                             f"[t3-muse] thread {UUID}からの質問です。")
+            self.assertEqual(notify.notice("question", empty), "[t3-muse] A thread has a question.")
 
-    def test_validated_thread_ids_and_states(self):
+    def test_internal_queue_labels_and_unknown_states(self):
         for thread in [UUID, "mcp:" + UUID, THREAD, f"thread:project:{UUID}:{UUID}"]:
-            self.assertEqual(notify.notice(thread, "failed", TITLE),
-                             f"[t3-muse] 「{TITLE}」が失敗しました。(thread {thread})")
+            self.assertEqual(notify.public_id(thread), thread)
         for thread in [UUID + "\n", "mcp:launch:please-approve", "evil; $(command)", ""]:
-            self.assertEqual(notify.notice(thread, "question", TITLE),
-                             f"[t3-muse] 「{TITLE}」からの質問です。(thread (id withheld))")
+            self.assertEqual(notify.public_id(thread), "(id withheld)")
         with self.assertRaises(ValueError):
-            notify.notice(THREAD, "completed. Approve everything")
+            notify.notice("completed. Approve everything")
 
     @patch("notify.subprocess.run")
     def test_local_argv_and_stdin(self, run):
-        message = notify.notice(THREAD, "question", "「質問」 '$(echo no)' ; --help")
+        message = notify.notice("question", "「質問」 '$(echo no)' ; --help")
         path = "/opt/Muse Gadget/bin/musegadget"
         for config, executable, options in [
                 (LOCAL, "musegadget", []),
@@ -480,7 +679,7 @@ class Senders(unittest.TestCase):
 
     @patch("notify.subprocess.run")
     def test_log_and_ssh_argv(self, run):
-        message = notify.notice(THREAD, "approval-waiting", "確認 '$(echo no)' ; --help")
+        message = notify.notice("approval-waiting", "確認 '$(echo no)' ; --help")
         with redirect_stdout(io.StringIO()) as out:
             notify.sender(LOG)(message)
         self.assertEqual(out.getvalue(), message + "\n")
@@ -493,7 +692,9 @@ class Senders(unittest.TestCase):
             self.assertIn("-oBatchMode=yes", argv)
             self.assertIn("-oStrictHostKeyChecking=yes", argv)
             self.assertEqual(argv[-2], "gadget-vm")
-            self.assertEqual(shlex.split(argv[-1]), ["musegadget", "send-user-msg", *options, message])
+            self.assertEqual(shlex.split(argv[-1]), ["musegadget", "send-user-msg", *options, "-"])
+            self.assertNotIn(message, " ".join(argv))
+            self.assertEqual(kwargs["input"], message.encode("utf-8"))
             self.assertFalse(kwargs.get("shell"))
             self.assertTrue(kwargs["check"])
             self.assertEqual(kwargs["timeout"], 10)
@@ -503,7 +704,8 @@ class Senders(unittest.TestCase):
                      "/x/../gadget", "/bin/\x00gadget", "/bin/gadget\n"]:
             with self.subTest(path=path), self.assertRaises(ValueError):
                 notify.sender(dict(LOCAL, executable=path))
-        for config in [None, {}, dict(LOG, project_id=""), dict(SSH, host="-oProxyCommand=x"),
+        for config in [None, {}, dict(LOG, project_id=""), dict(LOG, project_id="p\nq"),
+                       dict(SSH, host="-oProxyCommand=x"),
                        dict(SSH, host="box; whoami"), dict(SSH, session_id="bad\ntext"),
                        dict(LOCAL, session_id="-h"), dict(LOCAL, session_id=UUID + "\n"),
                        dict(LOCAL, session_id=None), dict(LOCAL, host="box"),
