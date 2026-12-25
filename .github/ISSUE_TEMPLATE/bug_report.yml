@@ -1,0 +1,59 @@
+name: Bug report
+description: Tell us what went wrong and how to reproduce it.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping us track this down! Issues are public. Please remove tokens,
+        personal paths and private URLs from text and screenshots.
+        [Report security vulnerabilities privately](https://github.com/mzkmnk-labs/t3-muse/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What steps led to the problem? What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install t3-muse?
+      options:
+        - Muse guided me through setup
+        - I ran the npm installer directly
+        - I set up the bridge from source
+        - Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: t3-muse version or commit (if known)
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Run `sw_vers -productVersion` on the Mac.
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: Run `node --version` or enter "not installed".
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Run `/usr/bin/python3 --version` or enter "not installed".
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (optional)
+      description: Paste only the lines that show the error. Redact tokens, personal paths and private URLs first.
+      render: text

@@ -8,3 +8,8 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  # The installer currently has no npm dependencies.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
