@@ -94,8 +94,10 @@ Only if the user opts in, follow the starter skill's
 [Gadget setup](docs/gadget-notifications.md) after standard verification.
 The bridge subscribes to the local T3 WebSocket using existing t3a
 authentication. Start with log mode and confirm `notify: subscribed`.
-Keep the two-minute watcher as a fallback. Only the user obtains the
-Gadget token and approves pairing.
+The log and live notices can include thread titles. For a compatible paired
+service on the Mac, select `local` and optionally supply a trusted absolute
+`executable` path. For a remote host use `ssh`. Keep the two-minute watcher as
+a fallback. Only the user obtains the Gadget token and approves pairing.
 
 ## Also tell the user
 

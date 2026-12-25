@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 from contextlib import closing
+from pathlib import Path
 
 import t3a
 
@@ -15,7 +16,17 @@ PING_INTERVAL = 20
 PONG_TIMEOUT = 10
 RETRY_SECONDS = 30
 ENDS = {"completed", "failed", "cancelled"}
-STATES = ENDS | {"question", "question-resolved", "approval-waiting", "approval-resolved"}
+STATE_TEXT = {
+    "completed": "が完了しました。",
+    "failed": "が失敗しました。",
+    "cancelled": "がキャンセルされました。",
+    "question": "からの質問です。",
+    "question-resolved": "の質問が解消しました。",
+    "approval-waiting": "が承認待ちです。",
+    "approval-resolved": "の承認待ちが解消しました。",
+}
+TITLE_LIMIT = 80
+TITLE_BRACKETS = str.maketrans("「」｢｣﹁﹂", "（）（）（）")
 UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 # Some T3 IDs contain user-chosen labels. Never interpolate arbitrary IDs,
 # even if they are safe shell arguments.
@@ -29,26 +40,50 @@ def public_id(thread_id):
     return thread_id if PUBLIC_ID.fullmatch(thread_id) else "(id withheld)"
 
 
-def notice(thread_id, state):
-    if state not in STATES:
+def clean_title(title):
+    """Bound the untrusted display label before storage and before rendering."""
+    if not isinstance(title, str):
+        return None
+    # Collapse line separators and whitespace. Drop controls, including bidi
+    # overrides and lone surrogates, so a title cannot split or break a notice.
+    text = "".join(c for c in title if c.isprintable() or c.isspace())
+    return " ".join(text.split())[:TITLE_LIMIT].rstrip().translate(TITLE_BRACKETS) or None
+
+
+def notice(thread_id, state, title=None):
+    if state not in STATE_TEXT:
         raise ValueError("unknown notification state")
-    return f"[t3-muse] thread {public_id(thread_id)} {state}."
+    label = public_id(thread_id)
+    title = clean_title(title)
+    if title:
+        return f"[t3-muse] 「{title}」{STATE_TEXT[state]}(thread {label})"
+    return f"[t3-muse] thread {label}{STATE_TEXT[state]}"
 
 
 def sender(config):
-    """Return a one-way sender. No executable or command template in config."""
+    """Build a one-way sender with a fixed subcommand and validated options."""
     if (not isinstance(config, dict) or not isinstance(config.get("project_id"), str)
             or not config["project_id"].strip()):
         raise ValueError("expected a project_id")
     if config.get("sender") == "log" and set(config) == {"sender", "project_id"}:
         return lambda message: print(message, flush=True)
-    if config.get("sender") != "ssh" or set(config) - {
-            "sender", "project_id", "host", "session_id"}:
+    mode = config.get("sender")
+    keys = {"sender", "project_id", "session_id"}
+    if mode == "local" and set(config) <= keys | {"executable"}:
+        executable = config.get("executable", "musegadget")
+        if "executable" in config and (
+                not isinstance(executable, str) or not executable.isprintable()
+                or not Path(executable).is_absolute() or executable.endswith(("/", "/."))
+                or ".." in Path(executable).parts):
+            raise ValueError("expected an absolute musegadget executable path")
+    elif mode == "ssh" and set(config) <= keys | {"host"}:
+        host = config.get("host")
+        if not isinstance(host, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}", host):
+            raise ValueError("expected an SSH host alias")
+        executable = "musegadget"
+    else:
         raise ValueError("invalid sender settings")
-    host = config.get("host")
-    if not isinstance(host, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}", host):
-        raise ValueError("expected an SSH host alias")
-    command = ["musegadget", "send-user-msg"]
+    command = [executable, "send-user-msg"]
     if "session_id" in config:
         session = config["session_id"]
         if not isinstance(session, str) or not re.fullmatch(UUID, session):
@@ -56,6 +91,13 @@ def sender(config):
         command.extend(["--session-id", session])
 
     def send(message):
+        if mode == "local":
+            # '-' reads UTF-8 from stdin. Keep the title out of process arguments.
+            subprocess.run(
+                [*command, "-"], input=message.encode("utf-8"),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
+            )
+            return
         # ssh passes a single command to the remote login shell.
         subprocess.run(
             ["/usr/bin/ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
@@ -96,8 +138,12 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS observed (
             thread TEXT PRIMARY KEY, updated, waiting INTEGER);
         CREATE TABLE IF NOT EXISTS delivery (
-            scope TEXT, transition TEXT PRIMARY KEY, label TEXT, state TEXT);
+            scope TEXT, transition TEXT PRIMARY KEY, label TEXT, state TEXT, title TEXT);
     """)
+    # Preserve legacy labels, rowids (FIFO), scopes and transition keys. NULL
+    # selects the ID-only format, even if the thread has since been renamed.
+    if "title" not in {col[1] for col in db.execute("PRAGMA table_info(delivery)")}:
+        db.execute("ALTER TABLE delivery ADD COLUMN title TEXT")
 
 
 def request_states(kind):
@@ -124,24 +170,27 @@ class Listener:
         key = digest(self.scope, thread, state, identity)
         return self.db.execute("SELECT 1 FROM seen WHERE item=?", (key,)).fetchone()
 
-    def record(self, thread, state, identity, updated):
+    def record(self, row, state, identity, updated):
         # A title edit can bump updatedAt without a new run or request.
+        thread = row["id"]
         if self.seen(thread, state, identity):
             return
         transition = digest(self.scope, thread, state, updated)
         if not self.seed and not self.db.execute(
                 "SELECT 1 FROM seen WHERE transition=?", (transition,)).fetchone():
-            self.db.execute("INSERT INTO delivery VALUES (?, ?, ?, ?)",
-                            (self.scope, transition, public_id(thread), state))
+            self.db.execute(
+                "INSERT INTO delivery (scope, transition, label, state, title) VALUES (?, ?, ?, ?, ?)",
+                (self.scope, transition, public_id(thread), state, clean_title(row.get("title"))))
             self.queued = True
         self.db.execute("INSERT INTO seen VALUES (?, ?)",
                         (digest(self.scope, thread, state, identity), transition))
 
-    def requests(self, thread, updated, since, summary, requests):
+    def requests(self, row, since, requests):
+        thread, updated, summary = row["id"], row["updatedAt"], row["pendingRuntimeRequest"]
         if summary:
             states = request_states(summary["kind"])
             if states:
-                self.record(thread, states[0], summary["id"], updated)
+                self.record(row, states[0], summary["id"], updated)
         waiting = False
         for request in requests:
             states = request_states(request["kind"])
@@ -151,13 +200,13 @@ class Listener:
             rid = request["id"]
             if request["status"] == "pending":
                 waiting = True
-                self.record(thread, opened, rid, updated)
+                self.record(row, opened, rid, updated)
             elif request["status"] == "resolved":
                 # A wait can start and finish while the socket is down.
                 if since is not None and request["createdAt"] > since:
-                    self.record(thread, opened, rid, request["createdAt"])
+                    self.record(row, opened, rid, request["createdAt"])
                 if self.seen(thread, opened, rid):
-                    self.record(thread, resolved, rid, request.get("resolvedAt") or updated)
+                    self.record(row, resolved, rid, request.get("resolvedAt") or updated)
         return waiting
 
     def observe(self, row, snapshot):
@@ -178,13 +227,13 @@ class Listener:
             # Release any write lock from earlier rows before network I/O.
             self.db.commit()
             details = projection(thread, include_runs=gap and not child)
-            waiting = self.requests(thread, updated, since, summary, details["runtimeRequests"])
+            waiting = self.requests(row, since, details["runtimeRequests"])
             if gap and not child:
                 for run in details["runs"]:
                     if run["status"] in ENDS and run.get("completedAt") and run["completedAt"] > since:
-                        self.record(thread, run["status"], run["id"], run["completedAt"])
+                        self.record(row, run["status"], run["id"], run["completedAt"])
         if not child and status in ENDS:
-            self.record(thread, status, row["latestRunId"], updated)
+            self.record(row, status, row["latestRunId"], updated)
         if previous != (updated, waiting):
             self.db.execute("INSERT OR REPLACE INTO observed VALUES (?, ?, ?)",
                             (key, updated, waiting))
@@ -214,12 +263,12 @@ class Listener:
 def deliver(history, scope, send):
     with closing(sqlite3.connect(history)) as db:
         while True:
-            row = db.execute("SELECT transition, label, state FROM delivery "
+            row = db.execute("SELECT transition, label, state, title FROM delivery "
                              "WHERE scope=? ORDER BY rowid LIMIT 1", (scope,)).fetchone()
             if not row:
                 return
-            transition, label, state = row
-            send(notice(label, state))
+            transition, label, state, title = row
+            send(notice(label, state, title))
             with db:
                 db.execute("DELETE FROM delivery WHERE transition=?", (transition,))
 

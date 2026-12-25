@@ -49,7 +49,7 @@
 
 ## 任意の Gadget 通知
 
-ユーザーが希望した場合だけ、標準の検証後にスタータースキルの [Gadget 設定](docs/gadget-notifications.ja.md) に進む。ブリッジは既存の t3a 認証を使って T3 のローカル WebSocket を購読する。まずログモードで `notify: subscribed` を確認する。障害時に備えて 2 分ごとの watcher は残す。Gadget トークンの取得とペアリングの承認はユーザー本人だけが行う。
+ユーザーが希望した場合だけ、標準の検証後にスタータースキルの [Gadget 設定](docs/gadget-notifications.ja.md) に進む。ブリッジは既存の t3a 認証を使って T3 のローカル WebSocket を購読する。まずログモードで `notify: subscribed` を確認する。ログと実通知にはスレッドのタイトルが含まれ得る。Mac 上でペアリング済みの互換サービスを使う場合は `local` を選び、必要なら `executable` に信頼できる絶対パスを指定する。リモートホストでは `ssh` を使う。障害時に備えて 2 分ごとの watcher は残す。Gadget トークンの取得とペアリングの承認はユーザー本人だけが行う。
 
 ## ユーザーに伝えておくこと
 
