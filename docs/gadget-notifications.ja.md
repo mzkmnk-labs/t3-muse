@@ -2,36 +2,151 @@
 
 [English](gadget-notifications.md) | 日本語
 
-Mac 上で T3 Code のイベントを購読し、状態が変わったら次の watcher 実行を待たずに Muse を起こす。既定では無効。
+Gadget 通知は既定で無効。T3 の変化で Muse を自動的に起こすのはこの通知だけ。通知を使わない場合、Muse はユーザーに状況を聞かれたときや、チャットで T3 に作業を依頼するときに状態を確認する。定期的なポーリングは行わない。自動で起こすには [Gadget を設定してテストする](#有効化と確認)。
 
 ## 経路
 
-[![変更前の定期確認と Gadget 通知を有効にした場合の通信経路](gadget-notifications.ja.svg)](gadget-notifications.ja.png)
+[![チャットでの依頼と任意の Gadget 通知の経路](gadget-notifications.ja.svg)](gadget-notifications.ja.png)
 
-| 方向 | 既定 | 試作版を有効にした場合 |
-| --- | --- | --- |
-| Muse → T3 | 起動・送信・読み取りは T3 Connect MCP 経由。ペアリング済み Mac のファイルメールボックスでローカルの状態と保留中の依頼を取得し、回答を中継する。既存の代替ツールもここにある。 | 変更なし。回答や承認の判断は人だけが行う。 |
-| T3 → Muse | Muse の watcher が 2 分ごとにブリッジと MCP を確認する。 | T3 のローカル WebSocket → ブリッジのリスナー → Mac 上または SSH 経由で `musegadget send-user-msg` → Muse がすぐにブリッジと MCP を確認する。到達確認後のポーリングは任意。 |
-
-Gadget がない場合は従来の監視を続ける。送信先のチャットで実際の通知を確認したら、Gadget 単独にするか、障害、履歴の欠落、MCP だけに現れる質問に備えて 2 分 watcher を併用するかをユーザーが選ぶ。既存の watcher はユーザーの承認なしに止めない。Gadget 単独でもプロジェクトと依頼の記録は維持し、cron を作成・再有効化しない。
+- **チャットでの依頼。** Muse は T3 Connect MCP 経由でスレッドの起動・送信・読み取りを行う。ペアリング済み Mac のファイルメールボックスでローカルの状態と保留中の依頼を取得し、回答を中継する。代替ツールもここにある。回答や承認の判断は人だけが行う。
+- **任意の通知。** Mac のブリッジが T3 のローカル WebSocket を購読し、Mac 上または SSH 経由で `musegadget send-user-msg` を実行する。ログモードは試運転用。送信先のチャットで実際の受信を確認する。
+- **検証。** どちらの経路でもプロジェクトごとに同じスレッド・依頼の記録を使う。MCP だけに現れる質問があり、イベントを見逃すこともある。状態確認のたびに、待機表示がなくても `t3a pending` を読み、MCP の `t3_pending_request` で質問の一覧と各質問の内容を取得する。両経路の結果を `request_id` で照合し、確認が不完全な場合は報告済み ID を保持する。
 
 ## 通知対象を選ぶ
 
-試運転は `{"sender":"log"}`、ペアリング済みのローカルサービスは `{"sender":"local"}` で有効にする。`project_id` の省略時は **全プロジェクト** が対象。ユーザー自身が始めたスレッドでも Muse が起きるため、起動が増え得る。すべてのプロジェクトのタイトルを送信先やログで扱ってよいか確認する。Muse は新しい変化を確認し、報告すべきことがなければ何も投稿しない。
+どの方式でも `project_id` の省略時は **全プロジェクト** が対象。ユーザー自身が始めたスレッドでも Muse が起きるため、起動が増え得る。すべてのプロジェクトのタイトルを送信先やログで扱ってよいか確認する。Muse は新しい変化を確認し、報告すべきことがなければ何も投稿しない。
 
 1 件に絞る場合は、どの方式でも `t3_project_list` が返す正確な ID を `"project_id":"<project-id>"` として追加する。既存の指定は維持する。省略時だけ全件とし、null、空文字、空白のみ、文字列以外、制御文字を含む ID、誤記したキーは拒否する。設定が不正な場合は通知を無効にし、メールボックスは稼働を続ける。特定のプロジェクトのタイトルだけを共有したいチャットでは対象を 1 件に絞る。
 
-## Gadget を動かす場所
+## 有効化と確認
 
-[Linux SDK](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md) のペアリングには Bluetooth LE が必要。Linux 版は macOS で直接動かせない。
+SDK の導入前に T3 Code を起動し、メールボックス経由で `t3a pending` の成功を確認する。導入済みの `bridge.py`、`notify.py`、`t3a.py` が通知に対応した同じ版であることを確かめる。インストール済みのパッケージが未対応なら [手動導入手順](../bridge/README.md) でリポジトリの同じ版のファイルを使うか、通知を無効のままにする。t3-muse のインストーラーは SDK の導入や `notify.json` の作成を行わない。
 
-| ホスト | 利点と注意点 |
-| --- | --- |
-| Mac 上の Linux VM（第一候補） | 1 台にまとめながら SDK を隔離できる。ゲストで使える BLE アダプターと Mac からの SSH 接続が必要。USB アダプターのパススルーが必要な場合もある。まずペアリングを確認する。Mac のスリープ中やゲストの停止中は通知が届かない。 |
-| 小型 Linux 機 | 実機の BLE を使えるため VM のパススルーが不要。別の機器と電源、ネットワーク接続、SSH 鍵、保守が必要。 |
-| ブリッジと同じ Mac 上の互換 `musegadget` | 標準入力から通知を受け取れるサービスを別途導入し、ペアリング済みなら `local` を使える。VM と SSH は不要。実行ファイル、権限、サービスはユーザーが管理する。ブリッジはサービスの導入や起動を行わない。 |
+### 1. ホストを選び、トークンを取得する
 
-信頼できるネットワークで、専用の非特権 Linux アカウントを使う。標準 SDK はそのアカウントの権限でファイル操作やシェル実行も提供する。Mac の共有フォルダ、認証情報、特権アクセスをゲストに渡さない。この連携が使うのは通知の送信コマンドだけで、Gadget にメールボックス、T3、承認ツールへのアクセス権は付与しない。
+2026-12-25 時点で [公式の `musegadget` クライアント](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md) が対応しているのは Linux のみ。macOS 対応の [上流 PR #702「linux: add macOS support (CoreBluetooth pairing and LaunchAgent)」](https://github.com/meta/muse-gadget-sdk/pull/702) はオープンで未マージ。t3-muse のメンテナーはこのブランチを自身の Mac で問題なく使っているが、現時点では非公式の試験版。上流 PR の状況を追い、マージ後に手順を簡略化する。
+
+次のどちらかの経路を選ぶ。ブリッジが使うのは通知送信だけだが、SDK をペアリングすると Muse は指定したアカウントの権限でコマンドを実行し、ファイルにアクセスできる。Mac ではそのアカウントの Gadget 認証情報も読める。導入前にこの権限を確認する。信頼できるネットワークを使い、Linux では Muse 用に専用の非特権アカウントを用意する。
+
+[SDK 利用規約](https://gadgets.muse.ai/sdk-terms) を確認し、ユーザー本人が [gadgets.muse.ai の SDK トークン画面](https://gadgets.muse.ai/settings/sdk-tokens)（**Account → SDK tokens**）で自分のトークンを発行する。認証情報なので選んだホストのインストーラーの非表示入力欄だけに入力する。チャット、スクリーンショット、コマンドライン、ソース管理、`notify.json` に絶対に含めない。ブリッジの t3a トークンとは別物。
+
+### 2. サービスを導入して起動する
+
+ユーザー本人がターミナルで新しいディレクトリを用意し、次のどちらか一方を実行する。先にインストーラーとソースを確認し、削除時のためにチェックアウトを残す。Mac 上ですでに互換サービスをペアリング済みならその実行ファイルのパスを使い、送信テストに進む。
+
+**Mac から直接送信する場合。** macOS 12 以降、Bluetooth、Xcode Command Line Tools（未導入なら `xcode-select --install`）が必要。ブリッジと同じログインユーザーで [PR ブランチの確認済みの版](https://github.com/meta/muse-gadget-sdk/blob/d30f90d48ba5f5135039beed9e48aa565bf763d1/linux/README.md#on-a-mac) を取得する。
+
+```sh
+git init muse-gadget-macos &&
+  cd muse-gadget-macos &&
+  git fetch --depth 1 https://github.com/meta/muse-gadget-sdk.git refs/pull/702/head &&
+  git checkout --detach d30f90d48ba5f5135039beed9e48aa565bf763d1 &&
+  cd linux &&
+  less install.sh
+```
+
+PR の更新でチェックアウトに失敗したらそこで止め、新しい版を確認する。取得した `linux/` ディレクトリで **sudo を付けずに** 次を実行する。インストーラーの既定の取得元は `main` なので、`--from` で手元の PR のコードを指定してビルドする。
+
+```sh
+bash install.sh --from "$PWD"
+```
+
+アクセス権限に納得した場合だけ続行する。インストーラーは SDK トークンをログインキーチェーンに保存し、`~/Library/LaunchAgents/musegadget.plist` に `musegadget run` を登録して起動し、ペアリングを受け付ける。サービスはログイン時に自動起動し、そのユーザーのログイン中に稼働する。二重に起動しない。
+
+**Linux VM または実機から SSH 経由で送信する場合。** Git、Python 3.9 以上、sudo、systemd がある対応 Linux 環境を使う。ゲスト内で Bluetooth LE を利用できることを確認する。VM では USB アダプターのパススルーが必要な場合がある。次を Linux 側で実行する。
+
+```sh
+git clone --depth 1 https://github.com/meta/muse-gadget-sdk.git muse-gadget-linux &&
+  cd muse-gadget-linux/linux &&
+  less install.sh
+```
+
+対話形式で実行し、どのアカウントの権限を与えるか確認する。別アカウントを指定するには `--run-as <account>` に実際の名前を入れて末尾に追加する。インストーラーが systemd サービスを起動し、OS 起動時の自動起動を有効にしてペアリングを受け付ける。
+
+```sh
+bash install.sh --from "$PWD"
+```
+
+### 3. スマートフォンの Muse アプリでペアリングする
+
+スマートフォンを Mac または Linux ホストの Bluetooth アダプターに近づけ、両方の Bluetooth をオンにする。Mac ではヘルパーの起動時に **Muse Gadget** の Bluetooth 利用を許可する。Muse の **Settings → Devices → Developer mode → Allow community devices** を有効にし、**Devices → Add Device（+）** から表示された機器名（`MG-mac` または `MuseGadgetXXXXXX`）を選ぶ。自分の機器だと確認してからコミュニティデバイスの警告を承認する。Wi-Fi を聞かれたら表示された接続を選び、ペアリング完了と接続を確認する。
+
+受付時間が過ぎたら Mac では `"$HOME/.local/bin/musegadget" pair`、Linux では `sudo musegadget pair` で再開する。Gadget のペアリングはファイルメールボックス用の Mac のデバイスペアリングとは別に行う。
+
+### 4. 常駐サービスと通知の到達を確認する
+
+選んだ経路だけをテストする。以下のコマンドはメインチャットに実際のメッセージを送信する。サイドチャットの場合は送信コマンド末尾の `-` の前に `--session-id <side-chat-uuid>` を実際の UUID で追加する。
+
+Mac の PR 版では次のコマンドで常駐ジョブの稼働を確認し、診断とブリッジユーザーでのテスト送信を行う。最後に表示される絶対パスを控える。
+
+```sh
+launchctl print "gui/$(id -u)/musegadget"
+"$HOME/.local/bin/musegadget" doctor
+printf '%s\n' 'Gadget delivery test' | "$HOME/.local/bin/musegadget" send-user-msg -
+printf '%s\n' "$HOME/.local/bin/musegadget"
+```
+
+Linux ではホスト側で `enabled` と `active` を確認する。
+
+```sh
+sudo systemctl is-enabled musegadget
+sudo systemctl is-active musegadget
+sudo musegadget doctor
+```
+
+続いて Mac 側で `gadget-vm` などの SSH エイリアスを設定する。ホスト鍵を Linux 側と照合し、ブリッジユーザーが鍵認証で非対話ログインできるようにする。Mac からブリッジと同じリモートコマンドと標準入力で試す。
+
+```sh
+printf '%s\n' 'Gadget delivery test' |
+  ssh -T -oBatchMode=yes -oStrictHostKeyChecking=yes -oClearAllForwardings=yes \
+    -oForwardAgent=no gadget-vm musegadget send-user-msg -
+```
+
+指定した Muse チャットに **Gadget delivery test** が届くことを確認してから進む。常駐サービスの稼働確認だけでは到達を確認できない。
+
+### 5. Mac のブリッジを設定する
+
+**タイトルを記録・送信する前に** 対象範囲と送信先チャットを確認する。`~/t3-muse-bridge/notify.json` は UTF-8 の非公開の通常ファイル（権限 `0600`、16 KiB 以下、キーの重複なし）にする。ファイルとブリッジのディレクトリはデーモン実行ユーザーの所有とし、シンボリックリンクとグループ・他人の書き込みを認めない。既存の `project_id` は **以下のすべての例** で維持する。省略すると全プロジェクトが対象になる。
+
+まずログモードで試す。ここだけなら Gadget も SDK トークンも不要。`bridge.log` に記録するだけで Muse は起きない。
+
+```json
+{"sender":"log"}
+```
+
+**再起動のたびに** メールボックスへの依頼を一時停止し、`~/t3-muse-bridge/inbox/` が空であることを確かめる。中断された依頼は二重実行されるおそれがある。Mac から次のコマンドで再起動する。
+
+```sh
+touch "$HOME/t3-muse-bridge/restart-trigger/restart"
+```
+
+`~/t3-muse-bridge/bridge.log` に新しく `notify: log enabled`、`notify: all projects` または `notify: single project`、続いて `notify: subscribed` が出ることを確認する。新しい質問、その解決、作業の完了が各 1 回だけ記録されることを確かめる。
+
+試運転の設定を次の実送信方式の **どちらか 1 つ** に置き換える。**ローカル送信** では例のパス全体を手順 4 で表示した信頼できる絶対パスに置き換える。`~`、変数、親への移動、引数を含めない。`executable` を省略すると LaunchAgent の PATH を使う。ターミナルの PATH とは異なる場合がある。
+
+```json
+{"sender":"local","executable":"/Users/<short-name>/.local/bin/musegadget"}
+```
+
+**SSH 送信** ではテストしたエイリアスを使い、接続先の非対話時の PATH から `musegadget` を実行できることを確認する。
+
+```json
+{"sender":"ssh","host":"gadget-vm"}
+```
+
+サイドチャットならテストと同じ UUID を `session_id` に指定する。メインチャットなら省略する。どちらも UTF-8 の標準入力で通知を渡し、タイトルをコマンドの引数に含めない。未定義のキーは拒否される。送信先で PM スキル、通知対象の範囲、プロジェクトごとのスレッド・依頼の記録を参照できることを確かめる。
+
+### 6. 実際の通知を確認する
+
+受信箱が空のときにもう一度再起動する。`notify: local enabled` または `notify: ssh enabled` と、続く `notify: subscribed` が新しく記録されることを確認する。購読開始後、対象範囲内で機密情報を含まないタイトルの新しい T3 スレッドを起動し、完了させる。指定したチャットに実際の `[t3-muse]` 通知が届き、Muse がブリッジと MCP で全候補を確認してから変化を一度だけ報告することを確かめる。購読ログや手動送信だけではこの経路を検証できない。届かない場合は `bridge.log`、サービスの状態、手順 4 のテストを確認する。どちらの方式も送信のタイムアウトは 10 秒。切断・復旧時の挙動も確認し、指定したチャットで到達までの時間を測る。
+
+### 停止・ペアリング解除・失効
+
+- **通知だけ止める。** `notify.json` をブリッジのディレクトリ外へ移し、受信箱が空のときにブリッジを再起動する。メールボックスと Gadget のペアリングは維持される。後で同じ送信先を有効にすると、キューに残った通知が届くことがある。
+- **サービスを止める。** Mac は `launchctl bootout "gui/$(id -u)/musegadget"`。plist が残っていれば次のログイン時に再起動する。systemd の Linux は `sudo systemctl disable --now musegadget`。
+- **ペアリングを解除する。** Muse アプリの **Settings → Devices** で対象の Gadget を削除し、デバイストークンを失効させる。メールボックス用の Mac のペアリングは残す。ローカルのペアリングと所有者データも消すには、Mac は `"$HOME/.local/bin/musegadget" unpair`、Linux は `sudo musegadget unpair` を実行する。
+- **導入したサービスを削除する。** 使用した SDK のチェックアウトの `linux/` で `bash install.sh --uninstall` を実行すると、サービスと自動起動設定が削除される。ローカルの機器識別情報、ペアリング、保存した SDK トークン（Mac のキーチェーン項目を含む）も消す場合だけ `--purge` を追加する。
+- **SDK トークンは別途失効させる。** 利用を終えるときはほかの機器での利用状況を確認し、[Account → SDK tokens](https://gadgets.muse.ai/settings/sdk-tokens) で失効させる。漏えい時は直ちに失効させる。手元で削除するだけでは失効しない。
 
 ## WebSocket によるイベント検知
 
@@ -46,7 +161,7 @@ Gadget がない場合は従来の監視を続ける。送信先のチャット�
 
 どちらの範囲でも従来のプロジェクト単位のキーを使う。`routes` にはプロジェクトごとのキーと送信先（送信方式、ホスト、チャット）のハッシュの対応を保存する。対象を広げると、対象内の未送信分を登録順に再開し、既知のプロジェクトの履歴を照合する。初回に加わる未監視のプロジェクトは通知せず基準を記録する。絞り込むと範囲外の行は再び対象になるまで保留する。行の複製やキーの変更はしない。旧行はハッシュしか持たないため、対応が未登録でスナップショットにもプロジェクトが見つからない場合は `notify: unmapped legacy queue entries retained` と記録し、該当プロジェクトの再出現か元の絞り込み設定を待つ。送信先を推測しない。
 
-T3 の SQLite を 5 秒ごとに調べる処理は削除した。ローカルの検知処理を 2 系統にすると同じ変化の突き合わせが必要になり、アイドル時の読み取りと T3 の内部スキーマへの依存も残るため。通知機能が SQLite に保存するのはブリッジ自身の履歴と送信待ちだけ。任意の補完として既存の 2 分ごとの Muse watcher を併用すると、`t3r` での読み取りと、ストリームに現れない質問に備えた MCP の確認を続けられる。
+リスナーは WebSocket のストリームから変化を検知する。SQLite に保存するのはリスナー自身の履歴と送信待ちの通知だけ。
 
 ## メッセージの扱い
 
@@ -68,39 +183,11 @@ T3 の SQLite を 5 秒ごとに調べる処理は削除した。ローカルの
 
 メールボックスから送信処理を呼び出したり、送信先を設定したりすることはできない。`env` 付きの依頼は拒否する。ツールのパスの指定は信頼できるデーモン環境に限る。`notify.sqlite` とログモードの標準ログの権限は 0600 に制限する。状態や遷移キーが不正なキュー行は残し、内容を含まない警告を記録して飛ばす。該当行は手元で確認する。実際に送信が失敗したら順序を保って再試行する。
 
-## 有効化と確認
-
-1. 同じ版の `bridge.py`、`notify.py`、`t3a.py` を導入し、起動中の T3 Code で既存の `t3a pending` が成功することを確認する。インストーラーはモジュールだけを配置する。設定ファイルの作成、通知処理の開始、SDK のインストールは行わない。ログ記録や送信の前に範囲を確認する。
-2. 試運転では、次の JSON を `~/t3-muse-bridge/notify.json` に保存する。重複キーのない 16 KiB 以下の UTF-8 通常ファイルを非公開で使う。ブリッジのディレクトリとファイルはデーモン実行ユーザーの所有とし、シンボリックリンクやグループ・他人の書き込み権限を避ける。`inbox/` が空のときに `touch ~/t3-muse-bridge/restart-trigger/restart` を実行する。`bridge.log` に `notify: log enabled`、`notify: all projects`（または `notify: single project`）、`notify: subscribed` が出て、新しい質問とその解決、作業の完了が各 1 回だけ記録されることを確認する。既存の t3a 認証は必要だが、Linux ホストや Gadget トークンは不要。
-
-   ```json
-   {"sender":"log"}
-   ```
-
-3. 実際に送信する場合、ユーザー本人が [SDK トークン](https://gadgets.muse.ai/settings/sdk-tokens) を取得し、選んだホストに互換性のある Gadget サービスを導入して Muse でペアリングを承認する。トークンはそのホストにだけ置き、チャット、ブリッジ、ソース管理に入れない。ペアリング済みのサービスが接続中であることを確認する。
-4. 次の設定から **1 つ** 選ぶ。どちらの実送信方式でもサイドチャットの UUID を `session_id` に指定できる。メインチャットなら省略する。未定義のキーは拒否される。送信先で PM スキル、通知対象の範囲、監視の記録を参照できることを確かめる。
-
-   **ローカル送信** はブリッジと同じユーザーで実行する。`executable` を省略するとデーモンの PATH から `musegadget` を探す。LaunchAgent の PATH はターミナルと異なる場合がある。実行ファイルを指定するときは、信頼できるファイルの絶対パスを使う。`~`、親への移動、引数は含めない。シェルを使わず `musegadget send-user-msg [--session-id <uuid>] -` を実行し、通知を UTF-8 で標準入力に渡す。末尾の `-` は標準入力を指定する。
-
-   ```json
-   {"sender":"local"}
-   ```
-
-   ```json
-   {"sender":"local","project_id":"<project-id>","executable":"/opt/gadget/bin/musegadget","session_id":"<side-chat-uuid>"}
-   ```
-
-   **SSH 送信** には信頼できるホストのエイリアス、ホスト鍵の確認、非対話ログイン、リモートの非対話時の PATH で実行できる `musegadget` が必要。`send-user-msg -` への対応を確認する。SSH でも標準入力から通知を渡し、タイトルをプロセスの引数やリモートシェルに渡さない。
-
-   ```json
-   {"sender":"ssh","host":"gadget-vm","session_id":"<side-chat-uuid>"}
-   ```
-
-5. 受信箱が空のときに上記と同じ手順で再起動する。`notify: local enabled` または `notify: ssh enabled` と、続く `notify: subscribed` を確認し、新しいスレッドで試す。送信先を確かめ、T3 の変化から Muse が起きるまでの時間を測る。Muse が状態を確認してから 1 回だけ報告すること、切断・復旧時の挙動も確認する。どちらも送信のタイムアウトは 10 秒。エラーは `bridge.log` で確認する。無効にするときは `notify.json` を取り除き、受信箱が空のときに再起動する。purge なしのアンインストールでは設定と履歴が残る。
-
 自動テストはループバックのモック WebSocket サーバー、テスト用の認証情報、ログ出力、ローカル送信と SSH のモックを使う。実際のペアリング、到達、セッションの振り分け、遅延は自動テストの対象外。
 
 ## 配布方針
+
+t3-muse の連携機能が行うのは通知の送信だけ。SDK 独自のシェル・ファイル操作権限はこれとは別に適用され、サービスのアカウントから読める Mac 上のファイルも対象になる。Linux ゲストに共有フォルダや無関係な認証情報を渡さない。
 
 [Meta の Gadget SDK トークン利用規約](https://gadgets.muse.ai/sdk-terms)（第 1〜7 条、2026-12-23 確認）では、SDK ソースの Apache-2.0 ライセンスと Muse へのアクセスを区別している。トークンの用途は自分のアカウントでの個人的・非商用利用に限られる。トークンは非公開で、紐付けは 50 台まで。失効する場合もある。機器の共有には追加の制限と説明義務がある。標準規約ではトークンを組み込んだ機器の販売、広告、公開出品、販促目的での提供は禁止されている。条件外の配布には Meta の事前の書面による許可が必要。
 

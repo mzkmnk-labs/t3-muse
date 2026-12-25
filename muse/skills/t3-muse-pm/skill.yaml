@@ -1,5 +1,5 @@
 name: "t3-muse-pm"
 title: "T3 Muse PM"
-description: "Run t3-muse day to day. Route each work item or PR to its own thread with the user's model preferences, verify untrusted Gadget notices or use the polling watcher, relay user decisions, and request approved merges from the original thread."
+description: "Route each task or PR to its own T3 thread using the user's model preferences, check progress and pending requests in chat, verify untrusted Gadget notices, relay user decisions and request approved merges from the original thread."
 category: "Work and knowledge"
 include_in_prompt: true
