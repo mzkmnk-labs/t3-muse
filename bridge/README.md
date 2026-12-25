@@ -17,9 +17,11 @@ Muse ──(デバイスチャネル: ファイル読取)──◀ ~/t3-muse-bri
 処理済みリクエストは done/ に保管 (監査用)
 ```
 
+[Gadget 通知](../docs/gadget-notifications.ja.md) は既定で無効。起動時に `notify.json` があれば、既存の t3a 認証で T3 のループバック WebSocket を購読する。切断時は自動で再接続する。別スレッドで状態の変化だけをログに記録するか、SSH 経由で Linux ホストに通知を依頼する。メールボックスから送信処理は呼び出せない。
+
 ## セキュリティ
 
-- 実行できるのは許可リストのみ：組み込み `bridge-ping`、自前リーダー `t3r.py` の読み取り専用サブコマンド（`schema` / `health` / `status`）、自前ライター `t3w.py`（`start` / `send` / `show` / `list` / `add-project`）、回答中継 `t3a.py`（`issue-token` / `renew` / `pending` / `answer`）。旧来の外部ツールは許可リストに無い
+- メールボックスから実行できるのは許可リストのみ：組み込み `bridge-ping`、自前リーダー `t3r.py` の読み取り専用サブコマンド（`schema` / `health` / `status`）、自前ライター `t3w.py`（`start` / `send` / `show` / `list` / `add-project`）、回答中継 `t3a.py`（`issue-token` / `renew` / `pending` / `answer`）。旧来の外部ツールは許可リストに無い
 - `t3w.py` が唯一の書き込み経路。T3 純正 CLI 経由でスレッド作成とメッセージ送信を行うもので、ブリッジ側で引数の形（スレッド ID の形式、フラグ混入、文字数）を検証する。実行されるのはユーザーが Muse に依頼したリクエストだけ
 - `t3a.py` は T3 の承認待ち・質問待ちへの回答を中継する。ブリッジ側で引数の形を検証する：`issue-token` と `renew` と `pending` は引数なし。`answer` はリクエスト ID の形式に加え、`approve` / `deny` なら末尾の `--user-approved` が必須（無ければブリッジでもツールでも拒否）。それ以外の回答テキストは空でなく 4000 文字以内で、`-` で始まらず、`--user-approved` を付けない
 - `--user-approved` は人が決めたことの記録であり、Muse が自分の判断で付けてはならない。証明ではなく約束なので、監査は done/ に残るリクエストで行う
@@ -65,7 +67,7 @@ macOS と `/usr/bin/python3` を確認し、フォルダの作成、ファイル
 Mac 側でチェックアウト（ghq 管理なら worktree）から:
 
 1. `mkdir -p ~/t3-muse-bridge/inbox ~/t3-muse-bridge/outbox ~/t3-muse-bridge/done ~/t3-muse-tools ~/Library/LaunchAgents`
-2. `cp bridge/bridge.py ~/t3-muse-bridge/`
+2. `cp bridge/bridge.py bridge/notify.py ~/t3-muse-bridge/`
 3. `cp tools/t3r.py tools/t3w.py tools/t3a.py ~/t3-muse-tools/`
 4. `sed "s|__HOME__|$HOME|g" bridge/com.muse.t3bridge.plist > ~/Library/LaunchAgents/com.muse.t3bridge.plist`
 5. plist をファイル転送で受け取った場合は `xattr -d com.apple.quarantine ~/Library/LaunchAgents/com.muse.t3bridge.plist` で隔離属性を外す。launchd は隔離属性付きの plist を `Load failed: 5` で拒否する

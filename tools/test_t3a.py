@@ -334,12 +334,17 @@ class StubT3Server:
                 self.unmasked_frames += 1
                 payload = self._read(conn, size)
             opcode = byte0 & 0x0F
-            if opcode == 0xA:
+            if opcode == 0x9:
+                self._ping(conn, payload)
+            elif opcode == 0xA:
                 self.pongs.append(payload)
             elif opcode == 0x8:
                 return
             else:
                 self._dispatch(conn, json.loads(payload))
+
+    def _ping(self, conn, payload):
+        conn.sendall(self._frame(0xA, payload))
 
     def _dispatch(self, conn, message):
         if message["_tag"] == "Interrupt":
