@@ -23,13 +23,17 @@ Confirm these with the user before you start:
 
 ### 1. Place the starter skill
 
-Fetch the repository https://github.com/mzkmnk-labs/t3-muse and place its
-`muse/skills/t3-muse-starter/` folder (`SKILL.md` and `skill.yaml`) in the
-user's custom skills folder at `~/workspace/custom-skills/t3-muse-starter/`.
+Fetch https://github.com/mzkmnk-labs/t3-muse and use one commit on `main`
+for the whole setup. Copy `SKILL.md` and `skill.yaml` from
+`muse/skills/t3-muse-starter/` to `t3-muse-starter/` under the user's
+Muse custom skills folder (for example, `__HOME__/workspace/custom-skills/`).
+If Starter is already installed, leave it in place and read the repository
+copy for setup. Use [T3 Muse Sync](muse/skills/t3-muse-sync/SKILL.md)
+for updates.
 
 ### 2. Follow the skill
 
-Run the setup by following the skill you placed, T3 Muse Starter.
+Follow T3 Muse Starter from the commit you chose in step 1.
 
 ### 3. Hand the user the steps only they can take
 
@@ -82,9 +86,8 @@ is the one step you may run, and only on the user's yes in chat.
 - `t3r health` succeeds.
 - `t3a pending` returns an empty list.
 - A read through the MCP, such as listing projects, succeeds.
-- The T3 Muse PM and T3 Muse Bridge skills are in the user's custom
-  skills folder, at `~/workspace/custom-skills/t3-muse-pm/` and
-  `~/workspace/custom-skills/t3-muse-bridge/`.
+- Starter has placed `t3-muse-pm`, `t3-muse-bridge` and `t3-muse-sync`
+  beside `t3-muse-starter` and verified all four skills by SHA-256.
 
 Report the results to the user.
 

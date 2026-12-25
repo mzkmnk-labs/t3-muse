@@ -15,11 +15,11 @@
 
 ### 1. starter skill を配置する
 
-リポジトリ https://github.com/mzkmnk-labs/t3-muse を取得し、その中の `muse/skills/t3-muse-starter/` (`SKILL.md` と `skill.yaml`) を、ユーザーのカスタムスキル置き場 `~/workspace/custom-skills/t3-muse-starter/` に配置する。
+https://github.com/mzkmnk-labs/t3-muse を取得し、セットアップ全体で `main` 上の同じコミットを使う。`muse/skills/t3-muse-starter/` の `SKILL.md` と `skill.yaml` をユーザーの Muse のカスタムスキル置き場（例 `__HOME__/workspace/custom-skills/`）の同名フォルダに配置する。Starter がすでにあればそのまま残し、セットアップにはリポジトリの正本を読む。更新には [T3 Muse Sync](muse/skills/t3-muse-sync/SKILL.ja.md) を使う。
 
 ### 2. skill に従う
 
-配置した skill (T3 Muse Starter) の手順に従ってセットアップを進める。
+手順 1 で選んだコミットの T3 Muse Starter に従ってセットアップを進める。
 
 ### 3. 本人にしかできない操作をユーザーに伝える
 
@@ -43,7 +43,7 @@
 - `t3r health` が成功する
 - `t3a pending` が空の一覧を返す
 - MCP 経由の読み取り (プロジェクト一覧など) が成功する
-- T3 Muse PM と T3 Muse Bridge の 2 つの skill が、ユーザーのカスタムスキル置き場の `~/workspace/custom-skills/t3-muse-pm/` と `~/workspace/custom-skills/t3-muse-bridge/` にある
+- Starter が `t3-muse-starter` と並べて `t3-muse-pm`、`t3-muse-bridge`、`t3-muse-sync` を配置し、4 つのスキルすべてを SHA-256 で検証した
 
 結果をユーザーに報告する。
 

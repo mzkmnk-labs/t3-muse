@@ -87,7 +87,7 @@
 
 - finished_at は Mac の現地時刻で UTC オフセットを含む。
 
-- このスキルと返信が違う場合は返信を優先し、チャットで伝える。
+- このスキルと返信が違う場合は返信を優先し、チャットで伝える。スキルが古くないか T3 Muse Sync (`muse/skills/t3-muse-sync/`) で確認するよう提案する。スキルの更新は Muse 内で行い、メールボックスへの依頼やブリッジの再起動は不要。
 
 - ~/t3-muse-tools にツールがない場合は ok が true、exit_code が 2 で、stderr に Python の can't open file が出る。
 

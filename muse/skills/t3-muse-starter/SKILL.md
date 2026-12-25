@@ -1,6 +1,6 @@
 # T3 Muse Starter
 
-Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge, connect the official T3 MCP, verify the whole path, and place the T3 Muse PM and T3 Muse Bridge skills that run it day to day.
+Use this skill to set up t3-muse from scratch on a fresh Mac. Install the bridge, connect the official T3 MCP, verify the whole path and place the T3 Muse PM, Bridge and Sync skills.
 
 ## Stay current
 
@@ -22,7 +22,7 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 
 - Require the Mac to be paired with Muse as a device before you set up the bridge. You place every mailbox request and read every reply through that pairing, so without it the bridge cannot be verified or used. The MCP channel does not need it. If the Mac is not paired, ask the user to open the Muse app on that Mac and pair it, and confirm you can reach it as a device before you go on. The installer's own checks run locally on the Mac, so a passing install says nothing about the pairing.
 
-- This skill ends once setup is verified. Day-to-day work belongs to two companion skills, which the last step here places: T3 Muse PM in muse/skills/t3-muse-pm/, from dispatching briefs to relaying approvals and merging, and T3 Muse Bridge in muse/skills/t3-muse-bridge/, for sending bridge requests and reading their replies.
+- Starter places skills during setup. T3 Muse PM handles daily work, T3 Muse Bridge covers mailbox requests and replies, and T3 Muse Sync handles later skill updates, including updates to Starter.
 
 - Keep another companion's existing install on the user's machine untouched if one exists, and never open its token file.
 
@@ -91,11 +91,11 @@ Use this skill to set up t3-muse from scratch on a fresh Mac: install the bridge
 - After Connect works, call `orchestrator_capabilities` and show the live provider and model choices with their supported effort levels. Ask “Which model and effort should I normally use?” Then ask “Any changes for heavy implementation, quick tasks or review/audit?” Offer “same as default” for each. When a model has no effort control, omit that option. If deferred, have PM ask before the first dispatch.
 - Save the answers privately in Muse memory or user-local settings under this T3 environment and task kind. Record `providerInstanceId`, model `id` and the supported effort option key and value, or an explicit reference to the default. Never commit these choices or put them into distributed skills. PM reads and checks them against live capabilities on every dispatch. Ask again on request, a material lineup change or an unavailable selection.
 
-## Place the day-to-day skills
+## Place the remaining skills
 
-- As the last standard setup step, place the two companion skills from the same t3-muse repository, the same way setup.md had you place this skill. Put the muse/skills/t3-muse-pm/ folder (SKILL.md and skill.yaml) in the user's custom skills folder at ~/workspace/custom-skills/t3-muse-pm/, and the muse/skills/t3-muse-bridge/ folder (SKILL.md and skill.yaml) at ~/workspace/custom-skills/t3-muse-bridge/.
+- From the same repository commit as Starter, copy `SKILL.md` and `skill.yaml` for `t3-muse-pm`, `t3-muse-bridge` and `t3-muse-sync` from `muse/skills/` into matching folders beside Starter in the user's custom skills folder. If a skill already exists, leave it in place and use T3 Muse Sync to compare it.
 
-- Report the verification results to the user and tell them that day-to-day work now runs through T3 Muse PM, with T3 Muse Bridge for the bridge.
+- Compare each installed file's SHA-256 with the repository copy, including Starter's files. Report setup results and the full commit ID for each skill that matches, so Sync can identify the old version next time. Tell the user they can ask Muse to check for skill updates.
 
 ## Optional Gadget notifications
 

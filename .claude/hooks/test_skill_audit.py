@@ -18,11 +18,13 @@ SETTINGS = Path(__file__).resolve().parent.parent / "settings.json"
 STARTER_SKILL = "muse/skills/t3-muse-starter/SKILL.md"
 PM_SKILL = "muse/skills/t3-muse-pm/SKILL.md"
 BRIDGE_SKILL = "muse/skills/t3-muse-bridge/SKILL.md"
-SKILLS = (STARTER_SKILL, PM_SKILL, BRIDGE_SKILL)
+SYNC_SKILL = "muse/skills/t3-muse-sync/SKILL.md"
+SKILLS = (STARTER_SKILL, PM_SKILL, BRIDGE_SKILL, SYNC_SKILL)
 SKILL_METADATA = (
     "muse/skills/t3-muse-starter/skill.yaml",
     "muse/skills/t3-muse-pm/skill.yaml",
     "muse/skills/t3-muse-bridge/skill.yaml",
+    "muse/skills/t3-muse-sync/skill.yaml",
 )
 RULE = "このリポジトリでは、skill が記述する面を変えたら同じ変更で、その面を記述している skill の SKILL.md も更新します。本当に影響がない場合は、その旨を PR 説明に書きます。"
 HEREDOC_COMMIT = """git commit -m "$(cat <<'EOF'
@@ -112,6 +114,9 @@ class SurfaceAreaTests(unittest.TestCase):
 class FindDriftTests(unittest.TestCase):
     def test_the_audit_guards_every_skill(self):
         self.assertEqual(skill_audit.SKILL_PATHS, SKILLS)
+        root = skill_audit.REPO_ROOT
+        shipped = {path.relative_to(root).as_posix() for path in root.glob("muse/skills/*/SKILL.md")}
+        self.assertEqual(set(skill_audit.SKILL_PATHS), shipped)
 
     def test_surface_change_without_skill_is_drift(self):
         drift = skill_audit.find_drift({"tools/t3w.py", "bridge/bridge.py", ".gitignore"})
@@ -377,6 +382,11 @@ class CommandLineTests(RepoTestCase):
 
     def test_check_clean_when_the_bridge_skill_changed_too(self):
         result = self.check_after_editing(BRIDGE_SKILL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ドリフトなし", result.stdout)
+
+    def test_check_clean_when_the_sync_skill_changed_too(self):
+        result = self.check_after_editing(SYNC_SKILL)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ドリフトなし", result.stdout)
 
