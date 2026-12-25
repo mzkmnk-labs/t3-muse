@@ -956,6 +956,26 @@ class ConnectionTest(T3aCase):
         self.write_token()
         self.assert_error(self.run_t3a("pending"), "T3_NOT_RUNNING", 4)
 
+    def test_boolean_is_not_a_runtime_port(self):
+        self.write_token()
+        self.write_runtime(True)
+        self.assert_error(self.run_t3a("pending"), "T3_NOT_RUNNING", 4)
+
+    def test_runtime_must_be_a_trusted_regular_file(self):
+        self.write_token()
+        self.write_runtime(3773)
+        runtime = self.t3_home / "userdata" / "server-runtime.json"
+        runtime.chmod(0o666)
+        self.assert_error(self.run_t3a("pending"), "T3_NOT_LOCAL", 4)
+        moved = runtime.rename(runtime.with_suffix(".original"))
+        moved.chmod(0o600)
+        runtime.symlink_to(moved)
+        self.assert_error(self.run_t3a("pending"), "T3_NOT_RUNNING", 4)
+
+    def test_credential_must_be_a_regular_file(self):
+        os.mkfifo(self.token_file, 0o600)
+        self.assert_error(self.run_t3a("pending"), "TOKEN_INSECURE", 3)
+
     def test_server_down(self):
         self.write_token()
         probe = socket.socket()

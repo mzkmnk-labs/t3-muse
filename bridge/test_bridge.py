@@ -62,7 +62,15 @@ def main() -> None:
     base = home / "t3-muse-bridge"
     for name in ("inbox", "outbox", "done"):
         (base / name).mkdir(parents=True)
+    # Only the trusted daemon environment selects installations. All test
+    # tools and data live under an isolated home.
     env = dict(os.environ, HOME=str(home))
+    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
+    for key in ("T3M_DB", "T3M_T3_HOME", "T3M_T3CLI"):
+        env.pop(key, None)
+    t3_home = home / ".t3"
+    (t3_home / "userdata").mkdir(parents=True)
+    (t3_home / "bin").mkdir()
     bridge = Path(__file__).with_name("bridge.py")
     proc = subprocess.Popen(
         [sys.executable, str(bridge)], env=env,
@@ -91,6 +99,32 @@ def main() -> None:
             r = roundtrip({"id": "t-" + cmd[0], "argv": cmd})
             assert not r["ok"] and "allowlist" in r["error"], r
 
+        # Requests cannot choose the CLI, change the runtime or read a different DB.
+        for key, tool, action in (("T3M_T3CLI", "t3w.py", "list"),
+                                  ("T3M_T3_HOME", "t3a.py", "pending"),
+                                  ("T3M_DB", "t3r.py", "health")):
+            r = roundtrip({"id": "t-" + key, "argv": ["python3", tool, action],
+                           "env": {key: "/ignored"}})
+            assert not r["ok"] and "environment" in r["error"], r
+
+        # Never follow an existing symlink when publishing a result.
+        marker = base / "untouched"
+        marker.write_text("original")
+        (base / "outbox/.t-safe.tmp").symlink_to(marker)
+        r = roundtrip({"id": "t-safe", "argv": ["bridge-ping"]})
+        assert r["ok"] and marker.read_text() == "original"
+        assert (base / "outbox/t-safe.json").stat().st_mode & 0o777 == 0o600
+
+        for i, bad_id in enumerate(("x" * 251, "\ud800")):
+            r = roundtrip({"id": bad_id, "argv": ["bridge-ping"]}, filename=f"bad-id-{i}")
+            assert not r["ok"] and "invalid request id" in r["error"], r
+
+        # A link in the inbox must never stand in for a request.
+        marker.write_text(json.dumps({"argv": ["bridge-ping"]}))
+        (base / "inbox/symlink.json").symlink_to(marker)
+        assert roundtrip({"id": "t-after-link", "argv": ["bridge-ping"]})["ok"]
+        assert not json.loads((base / "outbox/symlink.json").read_text())["ok"]
+
         # Neither results nor archived requests can replace the daemon config.
         r = roundtrip({"id": "../notify", "argv": ["bridge-ping"], "sender": "ssh"},
                       filename="escape")
@@ -108,15 +142,14 @@ def main() -> None:
         tools_dir.mkdir()
         repo_root = Path(__file__).resolve().parent.parent
         shutil.copy(repo_root / "tools" / "t3r.py", tools_dir / "t3r.py")
-        fixture = root / "fixture.sqlite"
+        fixture = t3_home / "userdata/statev2.sqlite"
         con = sqlite3.connect(fixture)
         con.execute("CREATE TABLE threads (id TEXT, title TEXT, status TEXT)")
         con.execute("INSERT INTO threads VALUES ('1', 'hello', 'active')")
         con.commit()
         con.close()
 
-        req = {"argv": ["python3", "t3r.py", "health"],
-               "env": {"T3M_DB": str(fixture)}}
+        req = {"argv": ["python3", "t3r.py", "health"]}
         r = roundtrip(dict(req, id="t-health"))
         assert r["ok"] and r["exit_code"] == 0, r
         health = json.loads(r["stdout"])
@@ -140,15 +173,14 @@ def main() -> None:
 
         # our writer, against a fake t3 CLI
         shutil.copy(repo_root / "tools" / "t3w.py", tools_dir / "t3w.py")
-        fake = root / "fake-t3"
+        fake = t3_home / "bin/t3"
         fake.write_text(
             "#!/usr/bin/env python3\n"
             "import json, sys\n"
             "print(json.dumps({'argv': sys.argv[1:],"
             " 'threadId': 'tid-123'}))\n")
         fake.chmod(0o755)
-        wreq = {"env": {"T3M_T3CLI": str(fake)}}
-        r = roundtrip(dict(wreq, id="t-wstart",
+        r = roundtrip(dict(id="t-wstart",
                            argv=["python3", "t3w.py", "start",
                                  "/some/project", "do the thing"]))
         assert r["ok"] and r["exit_code"] == 0, r
@@ -157,28 +189,28 @@ def main() -> None:
         assert started["argv"][:2] == ["thread", "start"], started
 
         # writer validation: flag-like project, bad thread id, bad verb
-        r = roundtrip(dict(wreq, id="t-wevil",
+        r = roundtrip(dict(id="t-wevil",
                            argv=["python3", "t3w.py", "start",
                                  "--evil", "x"]))
         assert not r["ok"] and r["exit_code"] == 2, r
-        r = roundtrip(dict(wreq, id="t-wbadid",
+        r = roundtrip(dict(id="t-wbadid",
                            argv=["python3", "t3w.py", "send",
                                  "not-a-thread-id", "hi"]))
         assert not r["ok"] and r["exit_code"] == 2, r
-        r = roundtrip(dict(wreq, id="t-wbogus",
+        r = roundtrip(dict(id="t-wbogus",
                            argv=["python3", "t3w.py", "bogus"]))
         assert not r["ok"] and r["exit_code"] == 2, r
 
         # show and send reach the CLI with bare and mcp: ids unchanged
         for n, tid in enumerate((UUID, f"mcp:{UUID}")):
             for argv in thread_id_commands(tid):
-                r = roundtrip(dict(wreq, id=f"t-wid{n}-{argv[2]}", argv=argv))
+                r = roundtrip(dict(id=f"t-wid{n}-{argv[2]}", argv=argv))
                 assert r["ok"] and r["exit_code"] == 0, r
                 sent = json.loads(r["stdout"])["argv"]
                 assert sent == ["thread", *argv[2:], "--json"], r
 
         # worktree start passes the flags through; unsafe values rejected
-        r = roundtrip(dict(wreq, id="t-wworktree",
+        r = roundtrip(dict(id="t-wworktree",
                            argv=["python3", "t3w.py", "start",
                                  "/some/project", "do the thing",
                                  "--worktree", "main",
@@ -187,25 +219,25 @@ def main() -> None:
         started = json.loads(r["stdout"])
         assert "--worktree" in started["argv"], started
         assert "docs/rich-diagram" in started["argv"], started
-        r = roundtrip(dict(wreq, id="t-wwtbad",
+        r = roundtrip(dict(id="t-wwtbad",
                            argv=["python3", "t3w.py", "start",
                                  "/some/project", "do the thing",
                                  "--worktree", "--evil"]))
         assert not r["ok"] and r["exit_code"] == 2, r
-        r = roundtrip(dict(wreq, id="t-wwtnoval",
+        r = roundtrip(dict(id="t-wwtnoval",
                            argv=["python3", "t3w.py", "start",
                                  "/some/project", "do the thing",
                                  "--branch"]))
         assert not r["ok"] and r["exit_code"] == 2, r
 
         # project registration passes through; relative paths rejected
-        r = roundtrip(dict(wreq, id="t-waddproj",
+        r = roundtrip(dict(id="t-waddproj",
                            argv=["python3", "t3w.py", "add-project",
                                  "/some/project", "--title", "Demo"]))
         assert r["ok"] and r["exit_code"] == 0, r
         added = json.loads(r["stdout"])
         assert added["argv"][:2] == ["project", "add"], added
-        r = roundtrip(dict(wreq, id="t-waddrel",
+        r = roundtrip(dict(id="t-waddrel",
                            argv=["python3", "t3w.py", "add-project",
                                  "relative/path"]))
         assert not r["ok"] and r["exit_code"] == 2, r
@@ -213,7 +245,7 @@ def main() -> None:
         # the answer relay: validators reject before anything runs
         shutil.copy(repo_root / "tools" / "t3a.py", tools_dir / "t3a.py")
         sentinel = "BRIDGE-TEST-TOKEN-sentinel"
-        fake_issue = root / "fake-issue-t3"
+        fake_issue = fake
         env_seen = root / "env-seen"
         fake_issue.write_text(
             "#!/usr/bin/env python3\n"
@@ -221,9 +253,6 @@ def main() -> None:
             f"open({str(env_seen)!r}, 'w').write(os.environ.get('T3M_DB', ''))\n"
             f"print({sentinel!r})\n")
         fake_issue.chmod(0o755)
-        t3_home = root / "t3-home"
-        t3_home.mkdir()
-        aenv = {"T3M_T3CLI": str(fake_issue), "T3M_T3_HOME": str(t3_home)}
         request_id = ("runtime-request:provider:codex:provider-turn:"
                       "provider-turn%3Aabc:req_1")
         rejected = [
@@ -252,7 +281,7 @@ def main() -> None:
             ["revoke-token"],
         ]
         for i, args in enumerate(rejected):
-            r = roundtrip(dict(env=aenv, id=f"t-areject-{i}",
+            r = roundtrip(dict(id=f"t-areject-{i}",
                                argv=["python3", "t3a.py", *args]))
             assert not r["ok"] and r["exit_code"] == 2, (args, r)
             assert "exit_code" in r and "stdout" not in r, (args, r)
@@ -267,14 +296,13 @@ def main() -> None:
             ["answer", request_id, "x" * 4000],
         ]
         for i, args in enumerate(allowed):
-            r = roundtrip(dict(env=aenv, id=f"t-aallow-{i}",
+            r = roundtrip(dict(id=f"t-aallow-{i}",
                                argv=["python3", "t3a.py", *args]))
             assert r["ok"] and r["exit_code"] == 3, (args, r)
             assert json.loads(r["stderr"])["error"] == "NO_TOKEN", (args, r)
 
         # issue-token: the token reaches the file, never the mailbox
         r = roundtrip({"id": "t-aissue",
-                       "env": dict(aenv, T3M_DB="not-for-t3a"),
                        "argv": ["python3", "t3a.py", "issue-token"]})
         assert r["ok"] and r["exit_code"] == 0, r
         issued = json.loads(r["stdout"])
@@ -289,37 +317,22 @@ def main() -> None:
         assert mailbox_files, "the mailbox should hold results"
         for path in mailbox_files:
             assert sentinel not in path.read_text(), path
-        r = roundtrip({"id": "t-areissue", "env": aenv,
+        r = roundtrip({"id": "t-areissue",
                        "argv": ["python3", "t3a.py", "issue-token"]})
         assert r["ok"] and r["exit_code"] == 3, r
         assert json.loads(r["stderr"])["error"] == "TOKEN_EXISTS", r
 
-        # T3M_T3_HOME reaches t3a, and only t3a
-        r = roundtrip({"id": "t-ahome", "env": aenv,
+        # t3a uses the runtime under the isolated home
+        r = roundtrip({"id": "t-ahome",
                        "argv": ["python3", "t3a.py", "pending"]})
         assert r["ok"] and r["exit_code"] == 4, r
         failure = json.loads(r["stderr"])
         assert failure["error"] == "T3_NOT_RUNNING", r
         assert str(t3_home) in failure["message"], r
-        fake_env = root / "fake-env-t3"
-        fake_env.write_text(
-            "#!/usr/bin/env python3\n"
-            "import json, os\n"
-            "print(json.dumps({'home': os.environ.get('T3M_T3_HOME')}))\n")
-        fake_env.chmod(0o755)
-        r = roundtrip({"id": "t-wenv",
-                       "env": {"T3M_T3CLI": str(fake_env),
-                               "T3M_T3_HOME": "not-for-t3w"},
-                       "argv": ["python3", "t3w.py", "list"]})
-        assert r["ok"] and json.loads(r["stdout"])["home"] is None, r
-
-        # renew through the bridge: T3M_T3_HOME reaches it, and with no
-        # server to check against nothing is issued
         current = "CURRENT-" + sentinel
         token_file.write_text(current)
         env_seen.unlink()
-        renew = {"argv": ["python3", "t3a.py", "renew"],
-                 "env": dict(aenv, T3M_DB="not-for-t3a")}
+        renew = {"argv": ["python3", "t3a.py", "renew"]}
         r = roundtrip(dict(renew, id="t-arenew-noserver"))
         assert r["ok"] and r["exit_code"] == 4, r
         failure = json.loads(r["stderr"])
@@ -330,7 +343,6 @@ def main() -> None:
 
         # with a server that does not answer the check, the CLI does run: the
         # token stays out of the mailbox and the token file keeps its content
-        (t3_home / "userdata").mkdir()
         probe = socket.socket()
         probe.bind(("127.0.0.1", 0))
         closed_port = probe.getsockname()[1]

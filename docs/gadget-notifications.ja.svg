@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="1360" height="1240" viewBox="0 0 1360 1240" role="img" aria-labelledby="title desc" lang="ja">
   <title id="title">Gadget 通知の仕組み</title>
-  <desc id="desc">Muse は T3 Connect MCP から T3 Code にスレッドを起動・送信し、ファイルメールボックスと Mac のブリッジを通して状態を読み、回答を返す。変更前は Muse の watcher が 2 分ごとにブリッジと MCP を照会する。Gadget 通知を有効にすると、ブリッジの notify.py がローカル WebSocket でイベントを受け取り、SSH 経由で Linux ホストの musegadget send-user-msg を実行する。Muse は通知で起きてブリッジと MCP で最新の状態を確認する。見逃しに備えて watcher も継続する。</desc>
+  <desc id="desc">Muse は T3 Connect MCP から T3 Code にスレッドを起動・送信し、ファイルメールボックスと Mac のブリッジを通して状態を読み、回答を返す。変更前は Muse の watcher が 2 分ごとにブリッジと MCP を照会する。Gadget 通知を有効にすると、ブリッジの notify.py がローカル WebSocket でイベントを受け取り、ローカルまたは SSH 経由で musegadget send-user-msg を実行する。英語の通知には状態と整形したタイトル（あれば）を含め、スレッド ID は省く。Muse は通知で起きてブリッジと MCP で最新の状態を確認する。見逃しに備えて watcher を任意で併用できる。</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", sans-serif; fill: #172a40; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 22px; }
@@ -155,14 +155,14 @@
     <text class="mono blue" x="370" y="305">notify.py</text>
 
     <path class="line push" d="M82 348V394"/>
-    <text class="label teal" x="126" y="379">SSH</text>
+    <text class="label teal" x="126" y="379">ローカル実行または SSH</text>
     <rect class="gadget" x="34" y="402" width="550" height="100" rx="16"/>
     <use xlink:href="#server" x="82" y="452"/>
-    <text class="node teal" x="126" y="444">Linux ホスト</text>
+    <text class="node teal" x="126" y="444">ペアリング済みの Gadget</text>
     <text class="mono" x="126" y="479">musegadget send-user-msg</text>
 
     <path class="line push" d="M82 510V556"/>
-    <text class="label teal" x="126" y="541">スレッド ID と状態だけを通知（本文なし）</text>
+    <text class="label teal" x="126" y="541">英語の状態通知とタイトル（あれば）</text>
     <rect class="muse" x="34" y="564" width="550" height="104" rx="16"/>
     <use xlink:href="#chat" x="82" y="616"/>
     <text class="node purple" x="126" y="607">通知で Muse が起きる</text>
@@ -174,7 +174,7 @@
     <use xlink:href="#clock" x="54" y="45"/>
     <text class="label muted" x="92" y="53">フォールバック</text>
     <path d="M288 24V66" stroke="#afc0d2" stroke-width="2"/>
-    <text class="node" x="320" y="54">2 分ごとの watcher も継続</text>
+    <text class="node" x="320" y="54">2 分 watcher は任意</text>
     <text class="detail muted" x="718" y="53">通知漏れや MCP だけに現れる質問を拾う</text>
   </g>
 </svg>

@@ -68,6 +68,7 @@ import os
 import re
 import select
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -199,7 +200,7 @@ def issue_token() -> dict:
 def read_token(path: str = None) -> str:
     path = path or token_path()
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         raise T3aError("NO_TOKEN",
                        f"no token file at {path}; run t3a.py issue-token")
@@ -207,9 +208,11 @@ def read_token(path: str = None) -> str:
         raise T3aError("TOKEN_INSECURE",
                        f"cannot open {path} safely ({e.strerror})")
     with os.fdopen(fd, encoding="ascii", errors="replace") as f:
-        if os.fstat(f.fileno()).st_mode & 0o077:
+        info = os.fstat(f.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077):
             raise T3aError("TOKEN_INSECURE",
-                           f"{path} is readable by others; it must be 0600")
+                           f"{path} must be a private, user-owned regular file (0600)")
         token = f.read().strip()
     if not TOKEN_SHAPE.fullmatch(token):
         raise T3aError("NO_TOKEN",
@@ -225,7 +228,13 @@ def server_address() -> tuple:
     home = os.environ.get("T3M_T3_HOME", DEFAULT_T3_HOME)
     path = os.path.join(home, "userdata", "server-runtime.json")
     try:
-        with open(path, encoding="utf-8") as f:
+        # This file chooses where the local authentication header goes.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, encoding="utf-8") as f:
+            info = os.fstat(f.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o022):
+                raise T3aError("T3_NOT_LOCAL", "unsafe server runtime file")
             runtime = json.load(f)
     except (OSError, ValueError):
         raise T3aError("T3_NOT_RUNNING",
@@ -233,7 +242,7 @@ def server_address() -> tuple:
                        "is T3 Code running?")
     host = runtime.get("host") if isinstance(runtime, dict) else None
     port = runtime.get("port") if isinstance(runtime, dict) else None
-    if not isinstance(port, int) or not 1 <= port <= 65535:
+    if type(port) is not int or not 1 <= port <= 65535:
         raise T3aError("T3_NOT_RUNNING", f"no usable port in {path}")
     target = LOOPBACK.get(host) if isinstance(host, str) else None
     if target is None:

@@ -20,8 +20,10 @@ Design rules:
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -38,12 +40,10 @@ MAX_OUTPUT = 200_000  # bytes per stream
 
 READER_SUBCOMMANDS = {"schema", "health", "status"}
 WRITER_SUBCOMMANDS = {"start", "send", "show", "list", "add-project"}
-ENV_WHITELIST = {"T3M_DB", "T3M_T3CLI"}
 THREAD_ID = re.compile(r"^(?:mcp:)?[0-9a-fA-F-]{32,40}\Z")
 SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 MAX_MESSAGE = 20_000
 T3A_SUBCOMMANDS_NO_ARGS = {"issue-token", "pending", "renew"}
-T3A_ENV_WHITELIST = {"T3M_T3CLI", "T3M_T3_HOME"}
 REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:%_.~-]{0,799}")
 APPROVAL_RESPONSES = {"approve", "deny"}
 USER_APPROVED = "--user-approved"
@@ -163,6 +163,9 @@ def validate(argv):
 
 
 def run_request(req):
+    # Only the daemon owner may choose tool paths and the T3 runtime.
+    if "env" in req:
+        return {"ok": False, "error": "mailbox environment overrides are not allowed"}
     argv = req.get("argv")
     err = validate(argv)
     if err:
@@ -181,13 +184,6 @@ def run_request(req):
             ),
             "stderr": "",
         }
-    env = dict(os.environ)
-    req_env = req.get("env") or {}
-    allowed_env = T3A_ENV_WHITELIST if argv[1] == "t3a.py" else ENV_WHITELIST
-    if isinstance(req_env, dict):
-        for key, value in req_env.items():
-            if key in allowed_env and isinstance(value, str):
-                env[key] = value
     timeout = req.get("timeout", DEFAULT_TIMEOUT)
     if not isinstance(timeout, (int, float)) or not (1 <= timeout <= 600):
         timeout = DEFAULT_TIMEOUT
@@ -195,7 +191,6 @@ def run_request(req):
         proc = subprocess.run(
             argv,
             cwd=TOOLS,
-            env=env,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -215,18 +210,24 @@ def run_request(req):
 
 
 def write_result(req_id, result):
-    tmp = os.path.join(OUTBOX, f".{req_id}.tmp")
     final = os.path.join(OUTBOX, f"{req_id}.json")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False)
-    os.replace(tmp, final)
+    with tempfile.NamedTemporaryFile(dir=OUTBOX, mode="w", encoding="utf-8", delete=False) as f:
+        try:
+            json.dump(result, f)
+            f.flush()
+            os.replace(f.name, final)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
 
 
 def process(path):
     name = os.path.basename(path)
     req_id = name[:-5] if name.endswith(".json") else name
     try:
-        with open(path, encoding="utf-8") as f:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, encoding="utf-8") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("expected a regular request file")
             req = json.load(f)
     except Exception as e:
         write_result(req_id, {"ok": False, "error": f"bad request json: {e}"})
@@ -236,7 +237,8 @@ def process(path):
         # Reply and archive names must stay inside their directories. In
         # particular an inbox request must never become ../notify.json.
         requested_id = str(req["id"])
-        if "/" in requested_id or "\x00" in requested_id:
+        if ("/" in requested_id or not requested_id.isprintable()
+                or len(requested_id.encode("utf-8")) > 250):
             write_result(req_id, {"ok": False, "error": "invalid request id"})
             os.replace(path, os.path.join(DONE, name))
             return
