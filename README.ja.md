@@ -16,7 +16,9 @@ T3 Code を Meta Muse から扱うためのコンパニオン。
 https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/setup.ja.md を読んで、t3-muse をセットアップして。
 ```
 
-Mac に Node.js 24 以上をインストールし、T3 Code を起動しておく。Muse が [セットアップ手順](setup.ja.md) に沿って進め、インストーラーの実行、T3 Connect の MCP URL の受け渡し、サインインの承認、Muse アプリでの Gadget のペアリングなど、本人の操作が必要な場面で案内する。T3 Code の質問への回答や承認を決めるのは本人だけ。
+Mac を Muse のデバイスとしてペアリングする。同じログインユーザーで T3 Code デスクトップ版を起動し、npm/npx 付きの Node.js 24 以上とシステム Python 3.9 以上を確認する。Gadget のペアリング用に Muse アプリが入ったスマートフォンも用意する。Linux ホストの要件と Mac 試験版については [Gadget の手順](docs/gadget-notifications.ja.md#有効化と確認) を参照する。
+
+Muse が [セットアップ手順](setup.ja.md) に沿って案内する。本人が **npm から t3-muse 2.0.0** を実行し、Mac 側のブリッジ（`notify.py` を含む）、ツール、LaunchAgent を導入する。Muse は **GitHub の同一コミットから 4 スキル**を配置する。T3 Connect の MCP URL の共有、サインインの承認、Gadget のペアリングは本人が行う。T3 Code の質問への回答や承認を決めるのも本人だけ。
 
 **Gadget 通知は必須。** この通知を受けて、Muse が作業の完了や回答が必要なことを知らせる。実際の T3 の通知がチャットに届くことを Muse が確認したら、セットアップは完了。通知が届かない間は、ユーザーに聞かれたときだけ進捗を報告できる。
 
@@ -26,7 +28,7 @@ Mac に Node.js 24 以上をインストールし、T3 Code を起動してお�
 
 ユーザーは製品である Muse と対話し、Muse が PM としてタスクを T3 Code に dispatch する。経路は 2 つある。
 
-**経路1: 操作系 (既定)。** Muse → カスタムコネクタ `custom.t3code` → T3 Connect リレー → 環境の公式 MCP サーバー (`/mcp`) → T3 Code サーバー。リレーは HTTPS で、OAuth 認可コード＋動的登録、30 日セッション、モード上限がある。スレッドの起動・送信・読み取り・一覧はこの経路で行う。
+**経路1: 操作系 (既定)。** Muse → 使用するカスタム MCP コネクタ → T3 Connect リレー → 環境の公式 MCP サーバー (`/mcp`) → T3 Code サーバー。リレーは HTTPS で、OAuth 認可コード＋動的登録、30 日セッション、モード上限がある。スレッドの起動・送信・読み取り・一覧はこの経路で行う。
 
 **経路2: ファイルメールボックス・ブリッジ。** Muse → ペアデバイス経由のファイルメールボックス `~/t3-muse-bridge` → ブリッジデーモン (launchd 常駐、許可リスト制) → 次のツールを実行する:
 
@@ -49,7 +51,7 @@ Mac に Node.js 24 以上をインストールし、T3 Code を起動してお�
 **Gadget 通知の送信。** セットアップには本人の SDK トークン、Muse アプリでの Gadget のペアリング、`musegadget` サービスの常駐が必要。Gadget はメールボックス用の Mac とは別にペアリングする。t3-muse のインストーラーはこのサービスを導入しない。
 
 - 公式クライアントが対応しているのは **Linux** のみ。ペアリング用の Bluetooth LE が使える Linux VM または実機に Mac のブリッジから SSH で接続する。
-- **macOS** で直接送信する場合は [上流 PR #702](https://github.com/meta/muse-gadget-sdk/pull/702) の非公式ビルドを使う。
+- **macOS** での直接送信には、未マージの [上流 PR #702](https://github.com/meta/muse-gadget-sdk/pull/702) の試験版などの互換サービスが必要。
 
 ブリッジが T3 のループバック WebSocket を購読し、質問・承認待ちの発生と解決、スレッドの完了・失敗・キャンセルを検知する。既定ではユーザー自身が始めたスレッドを含む全プロジェクトが対象。`project_id` で 1 件に絞れる。切断時は自動再接続して履歴を照合するが、イベントを見逃すこともある。
 
@@ -63,8 +65,6 @@ Mac に Node.js 24 以上をインストールし、T3 Code を起動してお�
 - ブリッジは自分自身を再起動できないため、別の launchd ジョブが担当する。`~/t3-muse-bridge/restart-trigger` にファイルを置くと `restart-bridge.sh` が動き、ブリッジのジョブだけを再起動する。ブリッジ本体に `launchctl` の権限は増えない
 
 CI が通り、ユーザーがマージを承認した後、Muse は PR を開いたスレッドの T3 に squash マージを依頼する。Muse 自身の GitHub アクセスではマージしない。
-
-`.github/workflows/` のファイルだけは Muse の GitHub App の権限外のため、専用 PAT 経由で push する。
 
 ## Muse スキルの更新
 
@@ -95,17 +95,17 @@ Sync は 4 つのスキルを `main` または指定したリリースの 1 つ�
 セットアップ中は、その場面になると Muse がインストーラーの実行を頼んでくる。この節は、インストーラーを自分で実行するためのものである。Muse の案内なしに Mac 側を導入・更新するとき、または導入の状態を確かめる・取り除くときに使う。インストーラーが扱うのは Mac 側、つまりブリッジとツールだけである。導入した後に [はじめ方](#はじめ方) の一文を Muse に送り、MCP の接続、スキルの配置、Gadget 通知の設定を完了する。
 
 ```sh
-npx @mzkmnk-labs/t3-muse install            # ファイルの配置、2 つの LaunchAgent の load、動作確認
-npx @mzkmnk-labs/t3-muse status             # 状態の報告。トークンの中身は出さない
-npx @mzkmnk-labs/t3-muse uninstall          # unload と plist の削除。データは残す
-npx @mzkmnk-labs/t3-muse uninstall --purge  # 確認のうえ、2 つのデータフォルダも削除
+npx @mzkmnk-labs/t3-muse@2.0.0 install            # ファイルの配置、2 つの LaunchAgent の load、動作確認
+npx @mzkmnk-labs/t3-muse@2.0.0 status             # 状態の報告。トークンの中身は出さない
+npx @mzkmnk-labs/t3-muse@2.0.0 uninstall          # unload と plist の削除。データは残す
+npx @mzkmnk-labs/t3-muse@2.0.0 uninstall --purge  # 確認のうえ、2 つのデータフォルダも削除
 ```
 
 `npm install` の時点では何も動かず、変更はこれらのサブコマンドからだけ起きる。`install` が成功するのは、メールボックス経由の `bridge-ping`、`t3r health`、`t3a pending` がすべて通ったときだけなので、T3 Code が起動していて、承認用トークンがあることが前提になる。
 
 新しいマシンにはトークンファイルがまだない。ターミナルで実行すると、`install` は `No t3a token found. Issue one now? [y/N]` と尋ねる。`y` のときだけメールボックス経由の `t3a.py issue-token` で発行し、`t3a pending` をやり直す。発行した内容 (スコープと 90 日の有効期間)、ファイルの場所、失効の手順を出力するが、トークンの値は出力しない。
 
-それ以外の答えでは何も変わらない。CI やスクリプトなど、標準入力がターミナルでない実行でも何も変わらず、尋ねることもしない。どちらも `install` は終了コード 1 で終わるので、自分でトークンを発行して、もう一度 `install` を実行する:
+辞退した場合や非対話実行の場合も、ファイルとジョブは残る。トークンがなければ `NO_TOKEN` で終了コード 1 となる。続行を希望する場合だけ対話形式で `install` を再実行するか、次のようにトークンを先に発行し受信箱が空のときに `install` を再実行する。
 
 ```sh
 python3 ~/t3-muse-tools/t3a.py issue-token
@@ -113,19 +113,19 @@ python3 ~/t3-muse-tools/t3a.py issue-token
 
 トークンが期限切れや失効の場合、`install` は `TOKEN_REJECTED` で止まり、トークンには触れない。既存の資格情報の差し替えは確認 1 回より重い操作なので、尋ねることもしない。`t3a.py renew` で置き換える。
 
-`install` の再実行は安全で、更新もこれで行う。配布ファイルは置き換えるが、トークンと監査用の履歴には触れない。inbox にリクエストが残っている間は、再起動で二重に実行されるため何も変更しない。インストーラーを使わずにファイルを配置する手順は `bridge/README.md` にある。
+`install` の再実行は安全で、更新もこれで行う。配布ファイルは置き換えるが、トークンと監査用の履歴には触れない。inbox にリクエストが残っている間は、再起動で二重に実行されるため何も変更しない。更新後は Gadget の配信を再確認する。スキルの更新は別途 [Sync](#muse-スキルの更新) で行う。
 
 ## 承認と質問への回答
 
 Muse は質問に対してユーザーが決めた回答を、MCP の `t3_pending_request`（`action: respond`）または `t3a.py` で中継できる。権限の承認・拒否を中継できるのは `t3a.py` だけ。`t3a.py` はローカルサーバーのオーケストレーション WebSocket API を使う。セッショントークンの権限は `orchestration:read` と `orchestration:operate` に限る。
 
 ```sh
-python3 t3a.py issue-token                        # 最初に一度だけ。出力はメタデータのみ
-python3 t3a.py renew                              # トークンを置き換える。出力はメタデータのみ
-python3 t3a.py pending                            # 人の回答を待っているリクエストをすべて表示
-python3 t3a.py answer <request-id> approve --user-approved
-python3 t3a.py answer <request-id> deny --user-approved
-python3 t3a.py answer <request-id> "青い方を使って"
+python3 ~/t3-muse-tools/t3a.py issue-token                        # 最初に一度だけ。出力はメタデータのみ
+python3 ~/t3-muse-tools/t3a.py renew                              # トークンを置き換える。出力はメタデータのみ
+python3 ~/t3-muse-tools/t3a.py pending                            # 人の回答を待っているリクエストをすべて表示
+python3 ~/t3-muse-tools/t3a.py answer <request-id> approve --user-approved
+python3 ~/t3-muse-tools/t3a.py answer <request-id> deny --user-approved
+python3 ~/t3-muse-tools/t3a.py answer <request-id> "青い方を使って"
 ```
 
 結果は stdout に JSON で出る。エラーは固定のコードを含む JSON 1 行を stderr に出す (`NO_TOKEN`、`T3_NOT_RUNNING`、`USER_APPROVAL_REQUIRED` など。一覧は `tools/t3a.py` の冒頭にある)。使い方の誤りは終了コード 2。
@@ -152,7 +152,7 @@ python3 t3a.py answer <request-id> "青い方を使って"
 ~/.t3/bin/t3 auth session list                    # t3-muse のセッション ID を確認
 ~/.t3/bin/t3 auth session revoke <session-id>
 rm ~/t3-muse-tools/.t3a-token
-python3 t3a.py issue-token                        # 再発行するときだけ
+python3 ~/t3-muse-tools/t3a.py issue-token                        # 再発行するときだけ
 ```
 
 `left_active` の後は最初の 2 行だけを実行し、最後に発行された `t3-muse` セッションは残す。これが新しいトークンのセッションである。

@@ -45,20 +45,21 @@ Select a single project if the chat should see only that project’s titles.
 
 ## Setup and verification
 
-Before installing the SDK, verify `t3a pending` through the mailbox with
-T3 Code running. Check that the installed `bridge.py`, `notify.py` and
-`t3a.py` come from a matching version with notification support. If the
-installed package lacks it, use the [manual bridge instructions](../bridge/README.md)
-with matching repository files. The t3-muse installer does not install
-the SDK or create `notify.json`.
+[Setup](../setup.md) uses `npx @mzkmnk-labs/t3-muse@2.0.0 install`
+on the Mac. It installs `bridge.py`, `notify.py` and `t3a.py` together.
+Check `npx @mzkmnk-labs/t3-muse@2.0.0 status` for missing files and
+rerun the installer with an empty inbox if needed. With T3 Code open,
+verify `t3a pending` through the paired Mac. Muse gets its skills from
+one GitHub commit. The Gadget SDK, pairing and `notify.json` are separate
+steps required for delivery.
 
 ### 1. Choose a host and get a token
 
-As of 2026-12-25, the official [`musegadget` client](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md)
+As of 2026-12-26, the official [`musegadget` client](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md)
 supports Linux only. [Upstream PR #702, “linux: add macOS support (CoreBluetooth pairing and LaunchAgent)”](https://github.com/meta/muse-gadget-sdk/pull/702)
-is open and unmerged. The t3-muse maintainer runs that branch successfully
-on a Mac. It remains an experimental, unofficial build. We monitor the PR
-and will simplify these instructions when it merges.
+is open and unmerged. Use SSH to a Linux host for the supported client.
+Choose the experimental Mac build only after the user reviews and
+accepts that choice. Check upstream status before building.
 
 Choose one route. The bridge uses the SDK only to send notices. Pairing
 also lets Muse run commands and access files as the selected account. On
@@ -80,7 +81,7 @@ the installer and the source before proceeding. Keep the checkout for
 removal. If a compatible service is already paired on the Mac, go straight
 to the delivery test using that service's executable.
 
-**Mac, local delivery.** Use macOS 12 or later with Bluetooth and Xcode
+**Mac, experimental local delivery.** Use macOS 12 or later with Bluetooth and Xcode
 Command Line Tools (`xcode-select --install` if needed). As the logged-in
 bridge user, fetch the pinned revision of [the PR branch](https://github.com/meta/muse-gadget-sdk/blob/d30f90d48ba5f5135039beed9e48aa565bf763d1/linux/README.md#on-a-mac).
 
@@ -205,7 +206,8 @@ touch "$HOME/t3-muse-bridge/restart-trigger/restart"
 
 Check new lines in `~/t3-muse-bridge/bridge.log` for `notify: log enabled`,
 `notify: all projects` or `notify: single project`, then `notify: subscribed`.
-Confirm a new question, its resolution and completion each appear once.
+If test events occur, check that each appears once. Proceed to the live
+test even if no questions are pending.
 
 Replace the dry-run configuration with **one** live sender. For **local**
 delivery, replace the entire example path with the trusted absolute path
@@ -231,9 +233,10 @@ PM skill, scope and per-project thread and request records.
 ### 6. Verify a real notice
 
 Restart again with an empty inbox. Confirm fresh `notify: local enabled`
-or `notify: ssh enabled` and `notify: subscribed` lines. Wait for subscription
-before starting a fresh, in-scope T3 thread with a harmless title. Let it
-finish. Verify the actual `[t3-muse]` notice arrives in the intended chat
+or `notify: ssh enabled` and `notify: subscribed` lines. If needed, sign in
+to a provider and add a project in scope in T3 Code. After subscription,
+start a new thread there with a harmless title and ask it to reply OK
+without using tools. Let it finish. Verify the actual `[t3-muse]` notice arrives in the intended chat
 and Muse checks all candidates through the bridge and MCP before reporting
 the change once. A subscription log or a manual message alone does not
 test this path. If delivery fails, check `bridge.log`, the service and the

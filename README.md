@@ -16,11 +16,17 @@ Send your Muse this sentence:
 Read https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/setup.md and set up t3-muse for me.
 ```
 
-Make sure T3 Code is running on your Mac and Node.js 24 or later is
-installed. Muse follows [the setup guide](setup.md) and prompts you to
-run the installer, share the T3 Connect MCP URL, approve sign-in and
-pair the Gadget in the Muse app. Only you decide how to answer T3 Code's
-questions and approval requests.
+Pair your Mac as a Muse device. Under the same Mac login, open T3 Code
+desktop and check that you have Node.js 24+ with npm/npx and system
+Python 3.9+. Have your phone with Muse ready for separate Gadget pairing.
+See [Gadget delivery](docs/gadget-notifications.md#setup-and-verification)
+for the Linux host requirements and experimental Mac option.
+
+Muse follows [the setup guide](setup.md). You run **t3-muse 2.0.0 from
+npm** for the Mac bridge (including `notify.py`), tools and LaunchAgents.
+Muse installs **four skills from one GitHub commit**. You share the
+T3 Connect MCP URL, approve sign-in and pair the Gadget. Only you
+decide how to answer T3 Code's questions and approval requests.
 
 **Gadget notifications are required.** They let Muse tell you when work
 finishes or needs your input. Setup is complete once Muse verifies a real
@@ -34,8 +40,8 @@ only when you ask.
 The user talks to Muse, the product. Muse acts as PM and dispatches tasks
 to T3 Code over two paths.
 
-**Path 1: operations (default).** Muse → the custom connector
-`custom.t3code` → the T3 Connect relay → the environment's official MCP
+**Path 1: operations (default).** Muse → your custom MCP connector
+→ the T3 Connect relay → the environment's official MCP
 server (`/mcp`) → the T3 Code server. The relay uses HTTPS and OAuth
 (authorization code with dynamic registration), with a 30-day session and
 a mode cap. Starting, sending to, reading and listing threads go this way.
@@ -83,7 +89,8 @@ does not install the service.
 
 - **Linux** is the only platform the official client supports. The Mac
   bridge connects over SSH to a Linux VM or host with Bluetooth LE for pairing.
-- **macOS** delivery runs locally using the unofficial build from
+- **macOS** delivery requires a compatible service, such as the
+  experimental build from the unmerged
   [upstream PR #702](https://github.com/meta/muse-gadget-sdk/pull/702).
 
 The bridge listens on T3's loopback WebSocket for new and resolved
@@ -119,9 +126,6 @@ Key points:
 After CI passes and the user approves the merge, Muse asks the T3 thread
 that opened the pull request to squash merge it. Muse never merges through
 its own GitHub access.
-
-The Muse GitHub App cannot push files under `.github/workflows/`.
-Those pushes use a dedicated PAT.
 
 ## Updating Muse skills
 
@@ -164,10 +168,10 @@ tools. Send Muse the sentence in [Getting started](#getting-started)
 to finish connecting MCP, placing the skills and setting up Gadget notifications.
 
 ```sh
-npx @mzkmnk-labs/t3-muse install            # place the files, load both LaunchAgents, verify
-npx @mzkmnk-labs/t3-muse status             # report the state; never shows the token
-npx @mzkmnk-labs/t3-muse uninstall          # unload and delete the plists; keeps the data
-npx @mzkmnk-labs/t3-muse uninstall --purge  # also delete both data folders, once you confirm
+npx @mzkmnk-labs/t3-muse@2.0.0 install            # place the files, load both LaunchAgents, verify
+npx @mzkmnk-labs/t3-muse@2.0.0 status             # report the state; never shows the token
+npx @mzkmnk-labs/t3-muse@2.0.0 uninstall          # unload and delete the plists; keeps the data
+npx @mzkmnk-labs/t3-muse@2.0.0 uninstall --purge  # also delete both data folders, once you confirm
 ```
 
 Nothing runs on `npm install`; every change comes from one of these
@@ -181,9 +185,10 @@ A fresh machine has no token file yet. On a terminal, `install` asks
 prints what it issued (the scopes and the 90-day lifetime), where the file is
 and how to revoke it, and never the token itself.
 
-Any other answer changes nothing, and neither does a run without a terminal
-on stdin, such as CI or a script, which is never asked. In both cases `install`
-exits 1. Issue the token yourself and run `install` again:
+Declining or running without a terminal leaves the files and jobs in
+place. With no token, `install` exits 1 with `NO_TOKEN`. If you decide to
+continue, rerun `install` interactively, or issue the token first and
+rerun `install` with the inbox empty.
 
 ```sh
 python3 ~/t3-muse-tools/t3a.py issue-token
@@ -196,8 +201,8 @@ credential is a heavier step than one prompt. Replace it with `t3a.py renew`.
 Running `install` again is safe, and it is also how to update. It replaces
 the shipped files and leaves the token and the audit history alone. It
 changes nothing while requests are waiting in the inbox, because restarting
-the bridge would run them twice. To place the files without the installer,
-see `bridge/README.md`.
+the bridge would run them twice. Verify Gadget delivery after updating.
+Use [Sync](#updating-muse-skills) to update skills separately.
 
 ## Answering approvals and questions
 
@@ -208,12 +213,12 @@ WebSocket API with a session token limited to `orchestration:read` and
 `orchestration:operate`.
 
 ```sh
-python3 t3a.py issue-token                        # once; prints metadata only
-python3 t3a.py renew                              # replaces the token; prints metadata only
-python3 t3a.py pending                            # every request waiting on a human
-python3 t3a.py answer <request-id> approve --user-approved
-python3 t3a.py answer <request-id> deny --user-approved
-python3 t3a.py answer <request-id> "Use the blue one"
+python3 ~/t3-muse-tools/t3a.py issue-token                        # once; prints metadata only
+python3 ~/t3-muse-tools/t3a.py renew                              # replaces the token; prints metadata only
+python3 ~/t3-muse-tools/t3a.py pending                            # every request waiting on a human
+python3 ~/t3-muse-tools/t3a.py answer <request-id> approve --user-approved
+python3 ~/t3-muse-tools/t3a.py answer <request-id> deny --user-approved
+python3 ~/t3-muse-tools/t3a.py answer <request-id> "Use the blue one"
 ```
 
 Results are JSON on stdout. Errors are one JSON line with a stable code
@@ -263,7 +268,7 @@ run or the token is no longer wanted, revoke by hand:
 ~/.t3/bin/t3 auth session list                    # find the t3-muse session id
 ~/.t3/bin/t3 auth session revoke <session-id>
 rm ~/t3-muse-tools/.t3a-token
-python3 t3a.py issue-token                        # only when reissuing
+python3 ~/t3-muse-tools/t3a.py issue-token                        # only when reissuing
 ```
 
 After `left_active`, run only the first two lines, and keep the `t3-muse`

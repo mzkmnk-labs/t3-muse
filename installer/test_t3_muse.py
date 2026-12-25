@@ -252,7 +252,7 @@ class InstallerCase(unittest.TestCase):
         self.assertNotIn(TOKEN, proc.output)
         return proc
 
-    def run_on_terminal(self, *args, answer=None, prompt=TOKEN_PROMPT):
+    def run_on_terminal(self, *args, answer=None, prompt=TOKEN_PROMPT, cli=CLI):
         """Run the CLI with a real terminal as stdin, stdout and stderr.
 
         answer is typed once the prompt shows. A CLI that never exits, as one
@@ -260,7 +260,7 @@ class InstallerCase(unittest.TestCase):
         """
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
-        proc = subprocess.Popen([NODE, "--require", str(self.preload), str(CLI), *args],
+        proc = subprocess.Popen([NODE, "--require", str(self.preload), str(cli), *args],
                                 env=self.env, stdin=slave, stdout=slave, stderr=slave)
         os.close(slave)
         output = b""
@@ -782,10 +782,33 @@ class Package(InstallerCase):
             else:
                 tar.extractall(packed)
 
-        self.seed_t3()
+        # A fresh user has neither a credential nor a Gadget configuration.
+        cli = packed / "package" / "installer" / "t3-muse.js"
+        self.seed_t3(token=False)
         self.no_pending()
-        self.install_ok(cli=packed / "package" / "installer" / "t3-muse.js")
+        proc = self.run_on_terminal("install", cli=cli, answer=b"y\r")
+        self.assertEqual(proc.returncode, 0, proc.output)
+        self.assertIn(TOKEN_PROMPT, proc.output)
+        self.assertIn("t3a pending: ok (0 pending)", proc.output)
+        self.assertIn("install complete", proc.output)
+        self.assertEqual((self.bridge / "notify.py").read_bytes(),
+                         (packed / "package" / "bridge" / "notify.py").read_bytes())
+        self.assertFalse((self.bridge / "notify.json").exists())
+        self.assertFalse((self.bridge / "notify.sqlite").exists())
         self.assertEqual((self.bridge / "restart-bridge.sh").stat().st_mode & 0o777, 0o755)
+
+        # Exercise the installed modules together with just the loopback stub.
+        config = self.bridge / "notify.json"
+        config.write_text('{"sender":"log"}')
+        config.chmod(0o600)
+        self.install_ok(cli=cli)
+        self.assertEqual(json.loads(config.read_text()), {"sender": "log"})
+        self.assertEqual(len(self.t3_calls()), 1)
+        deadline = time.monotonic() + 10
+        while "notify: subscribed" not in (self.bridge / "bridge.log").read_text():
+            if time.monotonic() >= deadline:
+                self.fail("packed bridge did not subscribe in log mode")
+            time.sleep(0.1)
 
 
 if __name__ == "__main__":

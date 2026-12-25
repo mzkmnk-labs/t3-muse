@@ -1,12 +1,6 @@
 # T3 Bridge (Muse 専用ブリッジ)
 
-SSH over Tailscale の代替として作る、Mac Studio 常駐の実行ブリッジ。
-
-## なぜこの方式か
-
-- Muse の Tailscale トンネルは登録こそ Connected になるが、実通信（データプレーン）が確立しなかった（2026-11-07 に切り分け済み）
-- 一方で Muse の Mac デバイスチャネル（ファイル読み書き）は動作が確認できている
-- そこで「リクエストをファイルで渡し、結果をファイルで返す」メールボックス方式にした。ブリッジはネットワークを一切 listen しない
+ユーザーの Mac に常駐し、ペアリングした Muse とファイルで依頼と結果をやりとりする。ブリッジはネットワークで待ち受けない。
 
 ## 構成
 
@@ -24,7 +18,7 @@ Muse ──(デバイスチャネル: ファイル読取)──◀ ~/t3-muse-bri
 ## セキュリティ
 
 - メールボックスから実行できるのは許可リストのみ：組み込み `bridge-ping`、自前リーダー `t3r.py` の読み取り専用サブコマンド（`schema` / `health` / `status`）、自前ライター `t3w.py`（`start` / `send` / `show` / `list` / `add-project`）、回答中継 `t3a.py`（`issue-token` / `renew` / `pending` / `answer`）。旧来の外部ツールは許可リストに無い
-- `t3w.py` が唯一の書き込み経路。T3 純正 CLI 経由でスレッド作成とメッセージ送信を行うもので、ブリッジ側で引数の形（スレッド ID の形式、フラグ混入、文字数）を検証する。実行されるのはユーザーが Muse に依頼したリクエストだけ
+- `t3w.py` は T3 純正 CLI 経由でプロジェクト登録、スレッド作成、メッセージ送信などを行う。ブリッジ側で引数の形（スレッド ID の形式、フラグ混入、文字数）を検証する。実行されるのはユーザーが Muse に依頼したリクエストだけ
 - `t3a.py` は T3 の承認待ち・質問待ちへの回答を中継する。ブリッジ側で引数の形を検証する：`issue-token` と `renew` と `pending` は引数なし。`answer` はリクエスト ID の形式に加え、`approve` / `deny` なら末尾の `--user-approved` が必須（無ければブリッジでもツールでも拒否）。それ以外の回答テキストは空でなく 4000 文字以内で、`-` で始まらず、`--user-approved` を付けない
 - `--user-approved` は人が決めたことの記録であり、Muse が自分の判断で付けてはならない。証明ではなく約束なので、監査は done/ に残るリクエストで行う
 - `t3a.py` のトークンは Mac の外に出ず、表示もされない。保存先はツールフォルダの 0600 のファイル `.t3a-token` と、`renew` の実行中だけ使う同じフォルダの 0600 の一時ファイルだけで、CLI の stdout をファイルへ直接流すため、ブリッジの出力にも outbox / done にも現れない。接続先はループバックのみ
@@ -35,60 +29,45 @@ Muse ──(デバイスチャネル: ファイル読取)──◀ ~/t3-muse-bri
 - ネットワークの待ち受けポートなし。入力はローカルフォルダのファイルだけ
 - リクエスト/結果はすべて done/ と outbox/ に残るので後から監査できる
 - 止め方: 2 つの LaunchAgent を unload すると、ブリッジの daemon と再起動役が止まる（`launchctl unload ~/Library/LaunchAgents/com.muse.t3bridge.plist ~/Library/LaunchAgents/com.muse.t3bridge-restarter.plist`）。これがブリッジ経路だけの kill switch で、MCP コネクタは T3 Code の設定で別に止める
-  - plist は `~/Library/LaunchAgents` に残るので、次のログインで launchd がまた load する。止めたままにするには `npx @mzkmnk-labs/t3-muse uninstall` を実行する
+  - plist は `~/Library/LaunchAgents` に残るので、次のログインで launchd がまた load する。止めたままにするには `npx @mzkmnk-labs/t3-muse@2.0.0 uninstall` を実行する
   - フォルダ `~/t3-muse-bridge` を削除するだけでは止まらない。動いている daemon は inbox を見張り続け、フォルダがまたできれば、そこに書かれた依頼を実行する。先に unload し、フォルダが不要ならその後で削除する
 
 ## 導入
 
-### 自動
+### 公開パッケージを使う場合
 
-Mac のターミナルで実行する。`npm install` の時点では何も動かず、変更は明示したサブコマンドからだけ起きる:
+[セットアップ手順](../setup.ja.md) で T3 Code デスクトップ版と実行環境を確認してから、本人の Mac のターミナルで sudo なしで実行する。`npm install` の時点では何も動かず、変更は明示したサブコマンドからだけ起きる:
 
 ```sh
-npx @mzkmnk-labs/t3-muse install
+npx @mzkmnk-labs/t3-muse@2.0.0 install
 ```
 
 macOS と `/usr/bin/python3` を確認し、フォルダの作成、ファイルの配置、plist の展開、隔離属性の除去、2 つの LaunchAgent の load までを行う。最後にメールボックス経由で `bridge-ping`、`t3r health`、`t3a pending` を実行し、3 つとも通ったときだけ成功とする。失敗しても配置したものは残るので、原因を直して同じコマンドをもう一度実行する。
 
 - `t3r health` には T3 Code の DB が、`t3a pending` には起動中の T3 Code と t3a トークンが要る
 - トークンファイルがないとき（新しいマシンの初回）は、ターミナルで実行していれば `No t3a token found. Issue one now? [y/N]` と尋ねる。`y` のときだけメールボックス経由の `t3a.py issue-token` で発行して `t3a pending` をやり直し、発行した内容（スコープと 90 日の有効期間）、ファイルの場所、失効の手順を出力する。トークンの値は出力しない
-- それ以外の答え、または CI やスクリプトなど標準入力がターミナルでない実行では何も変えず、`python3 ~/t3-muse-tools/t3a.py issue-token` を案内して終了コード 1 で終わる。発行してから、もう一度 install を実行する
+- それ以外の答え、または CI やスクリプトなど標準入力がターミナルでない実行ではファイルと LaunchAgent は残る。トークンは発行せず、`python3 ~/t3-muse-tools/t3a.py issue-token` を案内して終了コード 1 で終わる。本人が続行を希望する場合だけ対話形式で install を再実行する
 - 期限切れや失効の `TOKEN_REJECTED` では尋ねない。既存の資格情報の差し替えは確認 1 回より重い操作なので、`python3 ~/t3-muse-tools/t3a.py renew` を案内するだけにする。ファイルはあるのに中身が使えないときも尋ねず、`t3a.py` のメッセージに従う
 - 再実行は安全で、更新もこれで行う。配布ファイルは置き換えるが、`.t3a-token`、`done/`、`outbox/` には触れない
 - `inbox/` にリクエストが残っているときは、何も変更せずに止まる。再起動すると実行中のリクエストが二重に走り、止まっていたブリッジを起動すると溜まっていたリクエストが走るため
 
 ほかのサブコマンド:
 
-- `npx @mzkmnk-labs/t3-muse status`: デーモンのロード状態、`bridge-ping` の応答、ファイルの有無を報告する。トークンは有無だけで中身は出さない。すべて揃っていれば終了コード 0、欠けがあれば 1。書き込むのは `bridge-ping` のリクエスト 1 件だけで、デーモンが止まっているときは送らない
-- `npx @mzkmnk-labs/t3-muse uninstall`: 2 つの LaunchAgent を unload して plist を削除する。データフォルダは残す
-- `npx @mzkmnk-labs/t3-muse uninstall --purge`: 確認の入力を求めたうえで、`~/t3-muse-bridge` と `~/t3-muse-tools` も削除する。トークンのファイルを消しても T3 側のセッションは期限まで有効なので、必要なら `t3 auth session revoke` で失効させる
+- `npx @mzkmnk-labs/t3-muse@2.0.0 status`: デーモンのロード状態、`bridge-ping` の応答、ファイルの有無を報告する。トークンは有無だけで中身は出さない。すべて揃っていれば終了コード 0、欠けがあれば 1。書き込むのは `bridge-ping` のリクエスト 1 件だけで、デーモンが止まっているときは送らない
+- `npx @mzkmnk-labs/t3-muse@2.0.0 uninstall`: 2 つの LaunchAgent を unload して plist を削除する。データフォルダは残す
+- `npx @mzkmnk-labs/t3-muse@2.0.0 uninstall --purge`: 確認の入力を求めたうえで、`~/t3-muse-bridge` と `~/t3-muse-tools` も削除する。トークンのファイルを消しても T3 側のセッションは期限まで有効なので、必要なら `t3 auth session revoke` で失効させる
 
-### 手動
+### Gadget 通知
 
-自動の方法が使えないときの手順。リポジトリ内の plist は個人パスを含まないよう `__HOME__` プレースホルダで書かれている。
-Mac 側でチェックアウト（ghq 管理なら worktree）から:
+npm の t3-muse 2.0.0 には `notify.py` も含まれる。Mac 側を再導入するときは受信箱が空であることを確認し、同じインストーラーで一括更新する。Muse の 4 スキルは GitHub の同一コミットから別途取得する。
 
-1. `mkdir -p ~/t3-muse-bridge/inbox ~/t3-muse-bridge/outbox ~/t3-muse-bridge/done ~/t3-muse-tools ~/Library/LaunchAgents`
-2. `cp bridge/bridge.py bridge/notify.py ~/t3-muse-bridge/`
-3. `cp tools/t3r.py tools/t3w.py tools/t3a.py ~/t3-muse-tools/`
-4. `sed "s|__HOME__|$HOME|g" bridge/com.muse.t3bridge.plist > ~/Library/LaunchAgents/com.muse.t3bridge.plist`
-5. plist をファイル転送で受け取った場合は `xattr -d com.apple.quarantine ~/Library/LaunchAgents/com.muse.t3bridge.plist` で隔離属性を外す。launchd は隔離属性付きの plist を `Load failed: 5` で拒否する
-6. `launchctl load ~/Library/LaunchAgents/com.muse.t3bridge.plist`
-7. Muse が `bridge-ping` リクエストで疎通確認
-
-続けて再起動ジョブを入れる。`launchctl load` が必要なのはこの 1 回だけ:
-
-1. `mkdir -p ~/t3-muse-bridge/restart-trigger`
-2. `cp bridge/restart-bridge.sh ~/t3-muse-bridge/ && chmod +x ~/t3-muse-bridge/restart-bridge.sh`
-3. `sed "s|__HOME__|$HOME|g" bridge/com.muse.t3bridge-restarter.plist > ~/Library/LaunchAgents/com.muse.t3bridge-restarter.plist`
-4. 同じくファイル転送で受け取った場合は `xattr -d com.apple.quarantine ~/Library/LaunchAgents/com.muse.t3bridge-restarter.plist`
-5. `launchctl load ~/Library/LaunchAgents/com.muse.t3bridge-restarter.plist`
+[必須の Gadget 通知](../docs/gadget-notifications.ja.md) には別途 SDK の導入、ペアリング、`notify.json` の設定が必要。公式クライアントは Linux 専用で、Mac から `ssh` で送信する。`local` は既存の互換サービスまたは試験版の Mac ビルド向け。`log` は検知確認用。新しい T3 スレッドからの実通知を指定したチャットで確認するまでセットアップは未完了。
 
 ## ブリッジの再起動 (Restarting the bridge)
 
 ブリッジは自分自身を再起動できない。unload した時点でプロセスが止まり、load し直す主体が残らないため。そこで再起動だけを担当する小さな launchd ジョブを別に置く。
 
-1. 新しい `bridge.py` を `~/t3-muse-bridge/` にコピーする
+1. 設定変更などで再起動が必要か確認する。インストーラーによる更新では自動でジョブが再読み込みされる
 2. `~/t3-muse-bridge/inbox/` が空なのを確かめる（理由は下記）
 3. `touch ~/t3-muse-bridge/restart-trigger/restart` でファイルを置く。名前も中身も問わない
 4. launchd がそれを検知して `restart-bridge.sh` を起動する。スクリプトはトリガーを消し、`launchctl kickstart -k` でブリッジのジョブだけを再起動し、終了コードを `restart.log` に 1 行追記する

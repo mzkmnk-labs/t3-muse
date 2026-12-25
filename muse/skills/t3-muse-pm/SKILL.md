@@ -28,7 +28,7 @@ Use this skill after setup to run t3-muse day to day. Muse manages the work, rel
 
 - Look up the repository with `t3_project_list`. The default page size is currently 20 projects. If the project is missing from the first page, increase `limit` or pass the returned `nextCursor` as `cursor` on the next call. Keep checking pages until you find the project or `nextCursor` is `null`.
 
-- Use the existing project's `id` as `projectId`. Treat the repository as unregistered only if you reach the last page without a match. In that case, run `t3w add-project` through the bridge and confirm the new project id before launching.
+- Use the existing project's `id` as `projectId`. Treat the repository as unregistered only if you reach the last page without a match. Ask the user for the intended existing folder on the Mac and permission to register it. With that permission, pass its absolute path to `t3w add-project` through the bridge and confirm the new ID with `t3_project_list`. The bridge cannot clone a repository.
 
 - Check page limits on other list tools too. For example, when looking for an existing thread with `t3_thread_list`, keep the same project and filters as you follow `nextCursor` so you don't miss an older thread.
 
@@ -109,7 +109,7 @@ Gadget notifications are required to wake Muse when T3 changes. If delivery is m
 
 - Verify the continuous integration check runs for the pull request head commit before proposing a merge. The connector pull request status view can miss Actions check runs, and the check-runs API is the reliable source.
 
-- Wait for the user's explicit approval to merge. Then ask T3 in the thread that opened the pull request to perform the squash merge. Never use Muse's own GitHub access to merge. Direct pushes to main are blocked.
+- Wait for the user's explicit approval to merge. Then ask T3 in the thread that opened the pull request to perform the squash merge. Never use Muse's own GitHub access to merge. Respect the project's branch protections.
 
 - The source of truth for the skills is `muse/skills/` in the t3-muse repository. Edit `SKILL.md` in English first and keep `SKILL.ja.md` in sync. After a t3-muse merge or release, or if you notice version drift, suggest T3 Muse Sync (`muse/skills/t3-muse-sync/`) at the next break in work. Leave installed skills untouched during the task. Use Sync when the user requests an update.
 
@@ -123,7 +123,7 @@ Gadget notifications are required to wake Muse when T3 changes. If delivery is m
 
 - Write both clocks into the record this environment keeps across chats, such as your memory. Write it at setup and again after every renew and every re-approval: the day the grant was approved, the day about 30 days later when it comes due, the token's expires_at, and the last day an MCP read passed.
 
-- Never leave a clock unknown. The expires_at that issue-token prints is counted on the Mac from the moment it issued the 90 day session, so record it as it is. The one renew prints comes from the T3 session list and is null when the lists do not single out the new session. Then record the day of the renew plus 90 days and mark it as estimated. When the grant's approval day is missing, ask the user when they approved it, and if nobody knows, offer to run the sign-in again so the clock starts from a known day.
+- If issuance metadata is missing, ask the user for the expiry only. Mark unknown dates explicitly and never inspect the credential file. The expires_at that issue-token prints is counted on the Mac from the moment it issued the 90 day session, so record it as it is. The one renew prints comes from the T3 session list and is null when the lists do not single out the new session. Then record the day of the renew plus 90 days and mark it as estimated. When the grant's approval day is missing, ask the user when they approved it, and if nobody knows, offer to run the sign-in again so the clock starts from a known day.
 
 - Start the upkeep check by comparing today with the recorded dates. It costs only a read of the record and tells you which of the steps below are due.
 
@@ -159,6 +159,6 @@ Gadget notifications are required to wake Muse when T3 changes. If delivery is m
 
 - Use the T3 Code MCP connector for thread operations and waits, and create it with the T3 Muse Starter skill when it does not exist yet.
 
-- Use the GitHub connector to look up pull requests and check CI. Send approved merge instructions to the T3 thread that opened the pull request. Reserve the contents-scoped token client for files under `.github/workflows`, which the GitHub App cannot push.
+- Use an authorized GitHub connector for PRs and CI when available. Otherwise ask the original T3 thread to check and report, or flag the check as unavailable. Never assume a separate token or ask for one in chat. Send approved merge instructions to that thread.
 
-- Use the paired Mac device channel to place files and mailbox requests. It has no shell, so every Mac side action goes through the bridge allowlist, as the T3 Muse Bridge skill describes, or through a plist the user loads once.
+- Use the paired Mac device channel to place files and mailbox requests. It has no shell, so use the Bridge allowlist, a restart trigger file or a terminal step the user performs.
