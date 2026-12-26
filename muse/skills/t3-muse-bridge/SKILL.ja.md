@@ -101,7 +101,7 @@
 | `argv must be a non-empty list of strings` | argv がない、空、または文字列以外を含む | argv を修正する |
 | `t3w message too long` や `t3a answer approve needs --user-approved` などの規則の説明 | コマンドは一致したが引数が規則違反 | 指摘された引数を直す |
 | `timeout after <n>s` | 制限時間を超えて強制終了した | 下記のとおり実行済みの内容を確認する |
-| `not found (tools folder or program): ...` | ~/t3-muse-tools または python3 がない | ユーザーに `npx @mzkmnk-labs/t3-muse install` の再実行を頼む |
+| `not found (tools folder or program): ...` | ~/t3-muse-tools または python3 がない | ユーザーに `npx @mzkmnk-labs/t3-muse@2.0.0 install` の再実行を頼む |
 | `bad request json: ...` | 正しい JSON として読めなかった | 新しい ID で送り直す。返信は ok と error のみで、依頼は元の名前で done/ に移る |
 | Python のトレースバックなど | 依頼の実行中に想定外のエラーが発生 | ユーザーに内容を伝える。依頼外のエラーは ~/t3-muse-bridge/bridge.log に記録される |
 
@@ -274,13 +274,10 @@
   - MULTI_QUESTION、NOT_ANSWERABLE、DETAILS_UNAVAILABLE、DECISION_NOT_OFFERED では t3a で回答できないため、T3 Code アプリでユーザーが回答する。
   - ANSWER_NOT_A_CHOICE なら質問の選択肢の中からユーザーが選んだものを送る。
 
-## ブリッジとツールのファイルを更新する
+## Mac 側のファイルを再導入する
 
-- デバイス経路で `~/t3-muse-bridge/bridge.py`、`~/t3-muse-bridge/notify.py` または `~/t3-muse-tools/<tool>.py` に新しいファイルを書き、読み戻して確認する。
-
-- ツールは毎回新規プロセスで起動するため次の依頼から反映される。bridge.py、notify.py、notify.json は再起動後に反映される。リスナーは起動時に通信処理を読み込むため、有効なときは t3a.py の更新後にも再起動する。
-
-- ユーザーが `npx @mzkmnk-labs/t3-muse install` を再実行して一括更新してもよい。配布ファイルだけを置き換え、トークン、done/、outbox/ は保持する。inbox に依頼があると何も変更せずに停止する。
+- 依頼の送信を止め、inbox が空であることを確認し、本人の Mac のターミナルで `npx @mzkmnk-labs/t3-muse@2.0.0 install` を実行してもらう。ブリッジ、`notify.py`、ツール、2 つの LaunchAgent をまとめて更新し、`notify.json`、トークン、メールボックスの履歴は保持する。GitHub のスキルは別途 Sync で更新する。
+- インストーラーの確認後、ペアリング経由でメールボックスを再検証する。Gadget が設定済みなら購読と実際の配信も再確認する。`notify.json` だけを変更した場合はブリッジを再起動する。
 
 ## ブリッジを再起動する
 
@@ -302,7 +299,7 @@
 
 - `launchctl unload ~/Library/LaunchAgents/com.muse.t3bridge.plist ~/Library/LaunchAgents/com.muse.t3bridge-restarter.plist` で両 LaunchAgent をアンロードする。plist は ~/Library/LaunchAgents に残るため次回ログイン時に両方ロードされる。
 
-- 停止を維持する場合はユーザーが `npx @mzkmnk-labs/t3-muse uninstall` を実行する。両方をアンロードし plist を削除し、データフォルダは残す。`uninstall --purge` では確認後に両方をアンロードし、~/t3-muse-bridge と ~/t3-muse-tools も削除する。
+- 停止を維持する場合はユーザーが `npx @mzkmnk-labs/t3-muse@2.0.0 uninstall` を実行する。両方をアンロードし plist を削除し、データフォルダは残す。`uninstall --purge` では確認後に両方をアンロードし、~/t3-muse-bridge と ~/t3-muse-tools も削除する。
 
 - ~/t3-muse-bridge を消すだけでは停止しない。デーモンは inbox のパスを監視し続け、フォルダが再作成されると依頼を実行する。不要ならアンロードしてからフォルダを消す。
 

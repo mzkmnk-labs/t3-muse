@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1254" width="1240" height="1254" role="img" aria-labelledby="title desc">
   <title id="title">t3-muse architecture</title>
-  <desc id="desc">User talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector custom.t3code to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads. Muse checks progress on receipt of a Gadget notice or when the user asks. It checks pending questions over MCP and uses the thread list if the bridge status read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac Studio through the paired device, and the mailbox returns result JSON to Muse. bridge.py, a launchd daemon, polls the inbox and runs allowlisted commands only. t3r.py opens the T3 Code state DB read-only to get thread status. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job. Gadget notifications are required to wake Muse automatically. Without delivery, Muse can report progress only on request. The bridge listener notify.py receives events on T3's loopback WebSocket and runs musegadget locally or over SSH to send an English status notice with the title if available and no thread ID. Muse verifies via the bridge and MCP before reporting.</desc>
+  <desc id="desc">User talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads. Muse checks progress on receipt of a Gadget notice or when the user asks. It checks pending questions over MCP and uses the thread list if the bridge status read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac through the paired device, and the mailbox returns result JSON to Muse. bridge.py, a launchd daemon, polls the inbox and runs allowlisted commands only. t3r.py opens the T3 Code state DB read-only to get thread status. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job. Gadget notifications are required to wake Muse automatically. Without delivery, Muse can report progress only on request. The bridge listener notify.py receives events on T3's loopback WebSocket and runs musegadget locally or over SSH to send an English status notice with the title if available and no thread ID. Muse verifies via the bridge and MCP before reporting.</desc>
 
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", Meiryo, Roboto, Helvetica, Arial, sans-serif; }
@@ -100,7 +100,7 @@
   <!-- Boundaries -->
   <g class="mac">
     <rect x="16" y="296" width="1208" height="942" rx="18"/>
-    <text class="t" x="36" y="330">Mac Studio</text>
+    <text class="t" x="36" y="330">Mac</text>
   </g>
   <g class="group-muse">
     <rect x="32" y="496" width="868" height="390" rx="14"/>
@@ -239,7 +239,7 @@
   </g>
   <g id="node-Connector" class="ext">
     <rect class="shape" x="970" y="24" width="238" height="72" rx="36"/>
-    <text class="t mono c" x="1089" y="53">custom.t3code</text>
+    <text class="t mono c" x="1089" y="53">T3 Code MCP</text>
     <text class="s c" x="1089" y="75">custom connector</text>
   </g>
   <g id="node-Relay" class="ext">

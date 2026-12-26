@@ -101,7 +101,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 | `argv must be a non-empty list of strings` | argv is missing, empty or holds a non-string | Fix argv |
 | A rule message, such as `t3w message too long` or `t3a answer approve needs --user-approved` | argv matched an entry but broke one of its argument rules | Fix that argument; the message names the rule |
 | `timeout after <n>s` | The command ran past its timeout and was killed | Check what it already did, as below |
-| `not found (tools folder or program): ...` | ~/t3-muse-tools or python3 is missing | Ask the user to run `npx @mzkmnk-labs/t3-muse install` again |
+| `not found (tools folder or program): ...` | ~/t3-muse-tools or python3 is missing | Ask the user to run `npx @mzkmnk-labs/t3-muse@2.0.0 install` again |
 | `bad request json: ...` | The file was not valid JSON | Send it again under a new id. This reply holds only ok and error, and the request moves to done/ under its file name |
 | Any other text, such as a Python traceback | The bridge hit an unexpected error while running the request | Tell the user what it says. Errors the daemon hits outside a request go to ~/t3-muse-bridge/bridge.log |
 
@@ -274,13 +274,10 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
   - MULTI_QUESTION, NOT_ANSWERABLE, DETAILS_UNAVAILABLE, DECISION_NOT_OFFERED: t3a cannot answer this one, so the user answers it in the T3 Code app.
   - ANSWER_NOT_A_CHOICE: send one of the question's options.
 
-## Replace bridge and tool files
+## Reinstall the Mac files
 
-- Write the new file through the device channel to `~/t3-muse-bridge/bridge.py`, `~/t3-muse-bridge/notify.py` or `~/t3-muse-tools/<tool>.py` and read it back to verify it.
-
-- A new tool file takes effect at the next request, because each request starts a fresh process. Changes to bridge.py, notify.py and notify.json take effect only after a restart. Restart after updating t3a.py too if the listener is enabled, since it imports the transport at startup.
-
-- The user can also update everything by running `npx @mzkmnk-labs/t3-muse install` again. It replaces the shipped files and leaves the token, done/ and outbox/ alone, and it stops without changing anything while requests are waiting in inbox.
+- Pause requests and check that the inbox is empty. Have the user run `npx @mzkmnk-labs/t3-muse@2.0.0 install` in their Mac terminal. It updates the bridge, `notify.py`, tools and both LaunchAgents together, preserving `notify.json`, the token and mailbox history. Use Sync separately for GitHub skills.
+- After the installer checks, repeat the mailbox probes through the paired device. Recheck the subscription and real Gadget delivery if already configured. Changes to `notify.json` alone need a bridge restart.
 
 ## Restart the bridge
 
@@ -302,7 +299,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 
 - Unload both LaunchAgents to stop it: `launchctl unload ~/Library/LaunchAgents/com.muse.t3bridge.plist ~/Library/LaunchAgents/com.muse.t3bridge-restarter.plist`. The plists stay in ~/Library/LaunchAgents, so launchd loads both again at the next login.
 
-- To keep it stopped, the user runs `npx @mzkmnk-labs/t3-muse uninstall`, which unloads both and deletes their plists but keeps the data folders. `uninstall --purge` also deletes ~/t3-muse-bridge and ~/t3-muse-tools once the user confirms, after it has unloaded both.
+- To keep it stopped, the user runs `npx @mzkmnk-labs/t3-muse@2.0.0 uninstall`, which unloads both and deletes their plists but keeps the data folders. `uninstall --purge` also deletes ~/t3-muse-bridge and ~/t3-muse-tools once the user confirms, after it has unloaded both.
 
 - Deleting the folder ~/t3-muse-bridge alone does not stop the bridge. The running daemon keeps watching the inbox path, and runs any request written there once the folder exists again. Unload first, then delete the folder if it is no longer wanted.
 

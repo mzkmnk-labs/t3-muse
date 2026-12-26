@@ -2,11 +2,11 @@
 
 Use this skill when the user asks to check, sync or update t3-muse skills, after a t3-muse merge or release, or when another skill spots version drift. Unless the user requests a sync or update, just compare and report.
 
-T3 Muse Starter handles first setup. T3 Muse PM can suggest a sync between tasks. Work only in the user's Muse custom skills folder. Leave the Mac bridge, tools, credentials and other skills alone.
+T3 Muse Starter handles first setup. T3 Muse PM can suggest a sync between tasks. The npm package supplies Mac files. Its version does not identify the GitHub skills commit. Work only in the user's Muse custom skills folder. Leave the Mac bridge, tools, credentials and other skills alone.
 
 ## Choose one repository revision
 
-- The source of truth is `muse/skills/` in https://github.com/mzkmnk-labs/t3-muse. Resolve the requested release tag or, by default, the latest `main` to one full commit ID. Use that same commit throughout, even if the branch moves.
+- The source of truth is `muse/skills/` in https://github.com/mzkmnk-labs/t3-muse. During setup, keep Starter's pinned main commit. Otherwise resolve the requested release tag or, by default, the latest `main` to one full commit ID. Use that same commit throughout, even if the branch moves.
 - In a checkout, fetch from the repository above and read committed files directly. This example gets the PM instructions on `main` from the checkout root.
 
   ```sh

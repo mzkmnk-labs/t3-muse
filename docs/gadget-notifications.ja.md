@@ -22,11 +22,11 @@
 
 ## 有効化と確認
 
-SDK の導入前に T3 Code を起動し、メールボックス経由で `t3a pending` の成功を確認する。導入済みの `bridge.py`、`notify.py`、`t3a.py` が通知に対応した同じ版であることを確かめる。インストール済みのパッケージが未対応なら [手動導入手順](../bridge/README.md) でリポジトリの同じ版のファイルを使う。t3-muse のインストーラーは SDK の導入や `notify.json` の作成を行わない。
+[セットアップ手順](../setup.ja.md) に従って Mac で `npx @mzkmnk-labs/t3-muse@2.0.0 install` を実行し、`bridge.py`、`notify.py`、`t3a.py` をまとめて導入する。`npx @mzkmnk-labs/t3-muse@2.0.0 status` で不足を確認し、必要なら受信箱が空のときに再導入する。T3 Code を起動し、ペアリング済みの Mac 経由で `t3a pending` が通ることを確認する。Muse のスキルは GitHub の同一コミットから取得する。配信には別途 Gadget SDK、ペアリング、`notify.json` の設定が必要。
 
 ### 1. ホストを選び、トークンを取得する
 
-2026-12-25 時点で [公式の `musegadget` クライアント](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md) が対応しているのは Linux のみ。macOS 対応の [上流 PR #702「linux: add macOS support (CoreBluetooth pairing and LaunchAgent)」](https://github.com/meta/muse-gadget-sdk/pull/702) はオープンで未マージ。t3-muse のメンテナーはこのブランチを自身の Mac で問題なく使っているが、現時点では非公式の試験版。上流 PR の状況を追い、マージ後に手順を簡略化する。
+2026-12-26 時点で [公式の `musegadget` クライアント](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md) が対応しているのは Linux のみ。macOS 対応の [上流 PR #702「linux: add macOS support (CoreBluetooth pairing and LaunchAgent)」](https://github.com/meta/muse-gadget-sdk/pull/702) はオープンで未マージ。公式クライアントを使う場合は Linux ホストに SSH 接続する。非公式の Mac 試験版は本人が確認して了承した場合だけ使う。ビルド前に上流の状況を確認する。
 
 次のどちらかの経路を選ぶ。ブリッジが使うのは通知送信だけだが、SDK をペアリングすると Muse は指定したアカウントの権限でコマンドを実行し、ファイルにアクセスできる。Mac ではそのアカウントの Gadget 認証情報も読める。導入前にこの権限を確認する。信頼できるネットワークを使い、Linux では Muse 用に専用の非特権アカウントを用意する。
 
@@ -36,7 +36,7 @@ SDK の導入前に T3 Code を起動し、メールボックス経由で `t3a p
 
 ユーザー本人がターミナルで新しいディレクトリを用意し、次のどちらか一方を実行する。先にインストーラーとソースを確認し、削除時のためにチェックアウトを残す。Mac 上ですでに互換サービスをペアリング済みならその実行ファイルのパスを使い、送信テストに進む。
 
-**Mac から直接送信する場合。** macOS 12 以降、Bluetooth、Xcode Command Line Tools（未導入なら `xcode-select --install`）が必要。ブリッジと同じログインユーザーで [PR ブランチの確認済みの版](https://github.com/meta/muse-gadget-sdk/blob/d30f90d48ba5f5135039beed9e48aa565bf763d1/linux/README.md#on-a-mac) を取得する。
+**Mac から直接送信する場合（試験版）。** macOS 12 以降、Bluetooth、Xcode Command Line Tools（未導入なら `xcode-select --install`）が必要。ブリッジと同じログインユーザーで [PR ブランチの確認済みの版](https://github.com/meta/muse-gadget-sdk/blob/d30f90d48ba5f5135039beed9e48aa565bf763d1/linux/README.md#on-a-mac) を取得する。
 
 ```sh
 git init muse-gadget-macos &&
@@ -122,7 +122,7 @@ printf '%s\n' 'Gadget delivery test' |
 touch "$HOME/t3-muse-bridge/restart-trigger/restart"
 ```
 
-`~/t3-muse-bridge/bridge.log` に新しく `notify: log enabled`、`notify: all projects` または `notify: single project`、続いて `notify: subscribed` が出ることを確認する。新しい質問、その解決、作業の完了が各 1 回だけ記録されることを確かめる。
+`~/t3-muse-bridge/bridge.log` に新しく `notify: log enabled`、`notify: all projects` または `notify: single project`、続いて `notify: subscribed` が出ることを確認する。テストイベントがあれば各 1 回だけ記録されることを確認する。保留中の質問がなくても実際の配信テストに進む。
 
 試運転の設定を次の実送信方式の **どちらか 1 つ** に置き換える。**ローカル送信** では例のパス全体を手順 4 で表示した信頼できる絶対パスに置き換える。`~`、変数、親への移動、引数を含めない。`executable` を省略すると LaunchAgent の PATH を使う。ターミナルの PATH とは異なる場合がある。
 
@@ -140,7 +140,7 @@ touch "$HOME/t3-muse-bridge/restart-trigger/restart"
 
 ### 6. 実際の通知を確認する
 
-受信箱が空のときにもう一度再起動する。`notify: local enabled` または `notify: ssh enabled` と、続く `notify: subscribed` が新しく記録されることを確認する。購読開始後、対象範囲内で機密情報を含まないタイトルの新しい T3 スレッドを起動し、完了させる。指定したチャットに実際の `[t3-muse]` 通知が届き、Muse がブリッジと MCP で全候補を確認してから変化を一度だけ報告することを確かめる。購読ログや手動送信だけではこの経路を検証できない。届かない場合は `bridge.log`、サービスの状態、手順 4 のテストを確認する。どちらの方式も送信のタイムアウトは 10 秒。切断・復旧時の挙動も確認し、指定したチャットで到達までの時間を測る。
+受信箱が空のときにもう一度再起動する。`notify: local enabled` または `notify: ssh enabled` と、続く `notify: subscribed` が新しく記録されることを確認する。必要なら T3 Code でプロバイダーにサインインし、対象範囲内のプロジェクトを追加する。購読開始後、そのプロジェクトで機密情報を含まないタイトルの新しいスレッドを起動し、「ツールを使わず OK とだけ返して」と依頼して完了を待つ。指定したチャットに実際の `[t3-muse]` 通知が届き、Muse がブリッジと MCP で全候補を確認してから変化を一度だけ報告することを確かめる。購読ログや手動送信だけではこの経路を検証できない。届かない場合は `bridge.log`、サービスの状態、手順 4 のテストを確認する。どちらの方式も送信のタイムアウトは 10 秒。切断・復旧時の挙動も確認し、指定したチャットで到達までの時間を測る。
 
 ### 停止・ペアリング解除・失効
 
