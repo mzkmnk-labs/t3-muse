@@ -1,22 +1,26 @@
-# Optional Gadget notifications
+# Gadget notifications
 
 English | [日本語](gadget-notifications.ja.md)
 
-Gadget notifications are off by default. They are the only way for a T3
-change to wake Muse automatically. Without them, Muse checks T3 state when
-you ask or when work is dispatched in chat. There is no polling watcher.
-To enable automatic wake-ups, [set up and test the Gadget](#opt-in-and-test).
+**Gadget notifications are required for t3-muse.** They wake Muse when
+T3 needs input or a run ends. [Setup](#setup-and-verification) requires
+your own SDK token, pairing in the Muse phone app and a `musegadget`
+service that stays running. Verify delivery with a real T3 event.
+
+If delivery stops, Muse can report progress only when you ask. There is
+no polling watcher, so a question or approval can sit unanswered until
+you check.
 
 ## Routes
 
-See the Japanese diagram of chat requests and optional notifications
+See the Japanese diagram of chat requests and Gadget notifications
 ([SVG](gadget-notifications.ja.svg) · [PNG](gadget-notifications.ja.png)).
 
 - **Chat requests.** Muse launches, messages and reads threads via T3
   Connect MCP. The paired Mac's file mailbox provides local status,
   pending requests, answer relay and fallback tools. Only a human decides
   an answer or approval.
-- **Optional notifications.** The Mac bridge subscribes to T3's local
+- **Gadget notifications.** The Mac bridge subscribes to T3's local
   WebSocket and runs `musegadget send-user-msg` locally or over SSH.
   Log mode is a dry run. Verify live delivery in the intended chat.
 - **Verification.** Both paths use the same per-project thread and request
@@ -39,14 +43,14 @@ and control-containing IDs are rejected, as are misspelled keys. Invalid
 settings disable notifications and leave the mailbox available.
 Select a single project if the chat should see only that project’s titles.
 
-## Opt in and test
+## Setup and verification
 
 Before installing the SDK, verify `t3a pending` through the mailbox with
 T3 Code running. Check that the installed `bridge.py`, `notify.py` and
 `t3a.py` come from a matching version with notification support. If the
 installed package lacks it, use the [manual bridge instructions](../bridge/README.md)
-with matching repository files or leave notices off. The t3-muse installer
-does not install the SDK or create `notify.json`.
+with matching repository files. The t3-muse installer does not install
+the SDK or create `notify.json`.
 
 ### 1. Choose a host and get a token
 
@@ -382,6 +386,6 @@ duties. Token-bearing devices cannot be sold, advertised, publicly listed
 or supplied as promotions under the standard terms. Other distribution
 requires Meta's prior written permission.
 
-Ship only this optional adapter and documentation. Supply no token, paired
-image, device or hosted relay. Each user handles their own account, token
-and pairing. Do not depend on continued SDK availability for normal use.
+Ship only the adapter and documentation. Supply no token, paired image,
+device or hosted relay. Each user handles their own account, token and
+pairing.

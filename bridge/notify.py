@@ -1,4 +1,4 @@
-"""Optional outbound wake-ups. Only the daemon reads notify.json at startup."""
+"""Outbound Gadget notifications. Only the daemon reads notify.json at startup."""
 import hashlib
 import json
 import os
