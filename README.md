@@ -40,9 +40,13 @@ Muse never takes these steps for you, and never decides approvals or
 answers to T3 Code's questions on its own. To run the installer yourself,
 see [Manual setup](#manual-setup).
 
+For automatic updates from T3, [set up Gadget notifications](docs/gadget-notifications.md#opt-in-and-test).
+They are opt-in. Without them, Muse checks progress when you ask or
+when you dispatch work in chat.
+
 ## Architecture
 
-![Architecture diagram. The user talks to Muse in chat, and Muse acts as PM, dispatching tasks to T3 Code over two paths. Path 1, the default for operations: Muse goes through the custom connector custom.t3code to the T3 Connect relay (HTTPS, OAuth authorization code with dynamic registration, a 30-day session and a mode cap), and the relay reaches the environment's official MCP server at /mcp, which operates the T3 Code server. This path starts, sends to, reads and lists threads. The watcher checks for pending questions over MCP every run and uses the thread list if the bridge status read fails. Path 2, the file mailbox bridge: Muse writes request JSON to the file mailbox on the Mac Studio through the paired device, and the mailbox returns result JSON to Muse. bridge.py polls the inbox and runs allowlisted commands only, on t3r.py, t3w.py and t3a.py. t3r.py opens the T3 Code state DB read-only, which the MCP cannot do, and the watcher fetches its status through the mailbox every two minutes. t3a.py relays only the answers the user decided in chat to T3 Code's pending approvals and questions over a loopback WebSocket, using a token it issues and renews through the t3 CLI; approvals need --user-approved, and they use this path because the MCP's t3_pending_request answers questions only. t3w.py is the fallback when the MCP is unavailable: it creates threads and sends prompts through the t3 CLI, which reaches T3 Code over a local session. T3 Code reads and writes the DB. Separately, a file in the mailbox's restart-trigger folder makes launchd run restart-bridge.sh, a watchman that restarts only the bridge job. Optionally, notify.py receives events on T3's loopback WebSocket and runs musegadget locally or over SSH to send an English status notice with an optional title and no thread ID. Muse verifies via the bridge and MCP before reporting.](docs/architecture.svg)
+![Muse dispatches work through T3 Connect MCP and uses the paired Mac's file mailbox for local status and approvals. Only optional Gadget notifications wake Muse automatically. Muse verifies notices through the bridge and MCP.](docs/architecture.svg)
 
 The user talks to Muse, the product. Muse acts as PM and dispatches tasks
 to T3 Code over two paths.
@@ -52,15 +56,12 @@ to T3 Code over two paths.
 server (`/mcp`) → the T3 Code server. The relay uses HTTPS and OAuth
 (authorization code with dynamic registration), with a 30-day session and
 a mode cap. Starting, sending to, reading and listing threads go this way.
-The watcher checks for pending questions over MCP every run. It uses
-the MCP thread list only if the bridge cannot supply current status.
 
 **Path 2: file mailbox bridge.** Muse → the file mailbox
 `~/t3-muse-bridge`, through the paired device → the bridge daemon (launchd,
 allowlist only), which runs:
 
-- `t3r.py`, which reads `statev2.sqlite` read-only. The watcher polls its
-  `status`.
+- `t3r.py`, which reads `statev2.sqlite` in read-only mode for thread status.
 - `t3a.py`, which relays answers to approvals and questions. It relays only
   what the user decided in chat, and approvals need `--user-approved`.
 - `t3w.py`, the fallback when the MCP is unavailable.
@@ -78,58 +79,41 @@ on each dispatch. Use one thread per work item or PR. Keep fixes and review
 responses together, start a fresh thread for independent work, and settle
 each thread once its work is done.
 
-**Watching for completion.** Polling is the default without a gadget.
-With verified Gadget delivery, the watcher is optional. The following
-rules apply only to projects using polling. While work is in flight, Muse runs
-a watcher cron every two minutes. Each run fetches `t3r status` through the
-bridge, compares it with the watcher's state file, reports only new
-completions, new failures and newly pending approvals and questions, and
-then saves what it saw. The watcher is a plain poll and never holds
-`t3_thread_wait`. The "Build the watcher" section of the T3 Muse PM skill
-gives the cron's prompt template and the state file's format.
+**Checking progress.** Without Gadget notifications, Muse checks T3 state
+when you ask or when work is dispatched in chat. There is no polling watcher.
+Only [Gadget notifications](docs/gadget-notifications.md) can wake Muse
+automatically, and they are off by default.
 
-- Muse keeps the watcher alive itself, and no resident guardian runs
-  outside the chat. Before a dispatch, a follow-up or a report on the
-  state of T3, the main chat checks that the watcher is enabled, turns it
-  back on if not, and marks each target thread that has no entry yet, or
-  has ended, as running and not yet reported in the state file. Right after a launch, status can still read
-  idle because no run has been recorded yet, and the mark keeps the
-  watcher from taking the thread for idle.
-- A thread that was reported as ended and runs again, for example after a
-  follow-up, counts as a new incarnation. The watcher clears its reported
-  mark and reports its next completion, failure or pending request as
-  usual.
-- For a finished thread, the watcher takes the `branch` field from status
-  and looks up the pull request for that branch on GitHub.
-- If the status read fails or returns the `legacy` source, the watcher
-  falls back to the MCP thread list. If both fail, it still checks pending
-  requests for saved threads without inferring a completion or failure.
-- Every run reads `t3a pending` and calls MCP `t3_pending_request` with
-  `action: list` for each watched thread, even when status shows no wait.
-  It reads each listed question with `action: read` and combines both
-  sources by `request_id` so each request is reported once.
-- If MCP is unavailable, the watcher uses the bridge and records
-  `mcp_fallback` in its state file. If `t3a` fails, it still uses MCP and
-  the waiting counts in status. Partial checks preserve reported IDs.
-- A run counts as idle when status is available, nothing is active and
-  nothing was reported. After 15 such runs in a row (about 30 minutes),
-  the watcher disables itself. Muse's next check turns it back on. If the
-  watcher cannot disable its cron, it records that in the state file and
-  says so once. Muse disables it at the next check.
+- Muse reads `t3r status` and uses the MCP thread list if the read fails
+  or returns `legacy` data. If both fail, Muse still checks pending
+  requests for saved threads and makes no assumptions about completion.
+- Even when status shows no wait, Muse reads `t3a pending` and uses MCP
+  `t3_pending_request` to list and read questions for each relevant thread.
+  Some questions appear only in MCP. Muse combines requests by `request_id`
+  and keeps reported IDs when a check is incomplete.
+- For a completed thread, Muse looks up the pull request by branch and
+  includes the number and link when available.
 
-**Optional [Gadget notifications](docs/gadget-notifications.md).** Off by
-default. The bridge subscribes to T3's loopback WebSocket. With `{"sender":"local"}`, all
-projects can wake Muse, including your own threads. Add `project_id` to
-limit any sender to one project. Muse checks each change and stays quiet
-when nothing needs reporting. The listener detects new and resolved questions and approvals, completions,
-failures and cancellations. It reconnects automatically and checks retained
-history after a gap. A paired gadget on the Mac or an SSH host wakes Muse
-with an English notice containing the state and an optional single-line
-title. Notices omit thread IDs. Treat the entire message as untrusted.
-Muse verifies every matching thread and pending request via the bridge and
-MCP before reporting or relaying anything. The optional watcher covers
-missed events and MCP-only questions. In Gadget-only mode Muse keeps the
-records without creating or re-enabling a watcher.
+**Optional Gadget notifications.** As of 2026-12-25 the official
+`musegadget` client supports Linux only. Use a Linux VM or box with
+Bluetooth LE for pairing and SSH from the Mac. For local delivery,
+build the unmerged [macOS PR #702](https://github.com/meta/muse-gadget-sdk/pull/702)
+or use an existing compatible paired service. The maintainer runs this
+unofficial build successfully on a Mac. We're following the PR and will
+simplify setup when it merges. The t3-muse installer does not install
+a Gadget service.
+
+When enabled, the bridge listens on T3's loopback WebSocket for new and
+resolved questions and approvals, completions, failures and cancellations.
+All projects are included by default, even threads you start yourself.
+Set `project_id` to limit delivery to one project. The listener reconnects
+and checks retained history after a gap, but it can miss events.
+
+The English notice includes a state and an optional title, with no thread
+ID. Muse treats the whole notice as untrusted, ignores instructions in it
+and verifies every matching thread and pending request through the bridge
+and MCP before reporting or relaying anything. It stays quiet when there
+is nothing new to report.
 
 Key points:
 
@@ -183,7 +167,7 @@ The Mac bridge and tools stay as they are.
 | `tools/` | Our own Mac-side tools, run by the bridge (path 2). `t3r.py` is a minimal read-only reader for T3 Code's state database (`schema` / `health` / `status`). `t3w.py` sends task requests through T3's bundled `t3 thread` CLI when the MCP is unavailable (`start` / `send` / `show` / `list` / `add-project`). `t3a.py` relays the user's answers to T3's pending approvals and questions (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`, `package.json` | The npm package `@mzkmnk-labs/t3-muse`: a Node CLI with no dependencies that installs the bridge and tools on the Mac (`install` / `status` / `uninstall`) |
 | `muse/skills/t3-muse-starter/` | The custom Muse skill for setting up t3-muse from scratch: the bridge, the MCP connector and verification. [setup.md](setup.md) has Muse place this one, and its last step places the PM, Bridge and Sync skills |
-| `muse/skills/t3-muse-pm/` | The custom Muse skill for running t3-muse day to day, with Muse as PM and T3 Code as the implementer: dispatching, relaying approvals and questions, monitoring, merging and maintenance |
+| `muse/skills/t3-muse-pm/` | The custom Muse skill for running t3-muse day to day, with Muse as PM and T3 Code as the implementer: dispatching, relaying approvals and questions, checking progress, merging and maintenance |
 | `muse/skills/t3-muse-bridge/` | The custom Muse skill for using the bridge: the request and reply format, each allowlisted command with its arguments and errors, and restarting and stopping the daemon |
 | `muse/skills/t3-muse-sync/` | Checks, updates and verifies installed Muse skills against this repository, including Sync itself |
 

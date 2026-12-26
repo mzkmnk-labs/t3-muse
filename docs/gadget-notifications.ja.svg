@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="1360" height="1240" viewBox="0 0 1360 1240" role="img" aria-labelledby="title desc" lang="ja">
   <title id="title">Gadget 通知の仕組み</title>
-  <desc id="desc">Muse は T3 Connect MCP から T3 Code にスレッドを起動・送信し、ファイルメールボックスと Mac のブリッジを通して状態を読み、回答を返す。変更前は Muse の watcher が 2 分ごとにブリッジと MCP を照会する。Gadget 通知を有効にすると、ブリッジの notify.py がローカル WebSocket でイベントを受け取り、ローカルまたは SSH 経由で musegadget send-user-msg を実行する。英語の通知には状態と整形したタイトル（あれば）を含め、スレッド ID は省く。Muse は通知で起きてブリッジと MCP で最新の状態を確認する。見逃しに備えて watcher を任意で併用できる。</desc>
+  <desc id="desc">Muse は T3 Connect MCP から T3 Code にスレッドを起動・送信し、ファイルメールボックスと Mac のブリッジを通して状態を読み、回答を返す。通常はユーザーに状況を聞かれたときや、チャットで作業を依頼するときに T3 の状態と保留中の依頼を確認する。定期的なポーリングは行わない。Gadget 通知を有効にすると、ブリッジの notify.py がローカル WebSocket でイベントを受け取り、ローカルまたは SSH 経由で musegadget send-user-msg を実行する。英語の通知には状態と整形したタイトル（あれば）を含め、スレッド ID は省く。Muse は通知で起きてブリッジと MCP で最新の状態を確認する。実際の通知には Linux VM・実機上の公式クライアントまたは Mac 上の非公式版などのペアリング済み互換サービスが必要。</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", sans-serif; fill: #172a40; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 22px; }
@@ -55,10 +55,6 @@
       <circle r="4" fill="#1666b4"/>
       <path d="M-9-9Q-18 0-9 9M9-9Q18 0 9 9M-15-15Q-30 0-15 15M15-15Q30 0 15 15"/>
     </g>
-    <g id="clock" class="icon" stroke="#516880">
-      <circle r="16"/>
-      <path d="M0-10V0L7 4"/>
-    </g>
     <g id="events">
       <rect class="t3" width="550" height="102" rx="16"/>
       <use xlink:href="#terminal" x="48" y="51"/>
@@ -73,7 +69,7 @@
   <text class="title" x="48" y="70">Gadget 通知の仕組み</text>
   <text class="node muted" text-anchor="end" x="1312" y="66">t3-muse</text>
 
-  <!-- Both modes use the same command and answer routes. -->
+  <!-- Command and answer routes. -->
   <g transform="translate(48 106)">
     <rect class="frame" width="1264" height="246" rx="24"/>
     <rect x="32" y="23" width="82" height="38" rx="11" fill="#e7edf5"/>
@@ -104,46 +100,46 @@
     <path class="line both" d="M982 187H1016"/>
   </g>
 
-  <!-- The watcher initiates each read. Left arrows go up, results go down. -->
+  <!-- A chat request prompts Muse to check current state. -->
   <g transform="translate(48 382)">
     <rect class="frame" width="618" height="702" rx="24"/>
     <rect x="34" y="25" width="108" height="42" rx="12" fill="#516880"/>
-    <text class="label center white" x="88" y="54">変更前</text>
-    <text class="heading" x="162" y="57">定期的に照会</text>
-    <use xlink:href="#events" x="34" y="90"/>
+    <text class="label center white" x="88" y="54">通常</text>
+    <text class="heading" x="162" y="57">チャットで確認</text>
+    <text class="small muted" x="584" y="54" text-anchor="end">定期確認なし</text>
 
-    <path class="line" d="M114 250V200"/>
-    <path class="line" d="M504 200V250"/>
-    <rect class="bridge" x="34" y="258" width="550" height="78" rx="16"/>
-    <text class="node center blue" x="309" y="306">Mac のブリッジと MCP</text>
+    <rect class="muse" x="34" y="90" width="550" height="102" rx="16"/>
+    <use xlink:href="#chat" x="82" y="141"/>
+    <text class="node purple" x="126" y="132">ユーザーからの依頼</text>
+    <text class="detail" x="126" y="167">進捗を尋ねる、または作業を依頼する</text>
 
-    <path class="line" d="M114 407V344"/>
-    <path class="line" d="M114 556V486" style="marker-end:none"/>
-    <text class="label center muted" x="114" y="439">状態を</text>
-    <text class="label center muted" x="114" y="468">照会</text>
-    <path class="line" d="M504 344V407" style="marker-end:none"/>
-    <path class="line" d="M504 486V556"/>
-    <text class="label center muted" x="504" y="439">結果を</text>
-    <text class="label center muted" x="504" y="468">返す</text>
-    <g transform="translate(309 429)">
-      <circle r="54" fill="#f1f5fa"/>
-      <use xlink:href="#clock" transform="scale(1.95)"/>
-      <path d="M-45-25A51 51 0 1 1-49 16" class="line"/>
-    </g>
-    <text class="heading center" x="309" y="528">2 分ごと</text>
+    <path class="line" d="M82 200V246"/>
+    <text class="label muted" x="126" y="231">Muse が対象スレッドを照会</text>
+    <rect class="bridge" x="34" y="254" width="550" height="86" rx="16"/>
+    <text class="node blue center" x="309" y="289">Mac のブリッジと MCP</text>
+    <text class="detail center" x="309" y="322">現在の状態・承認待ち・質問を確認</text>
 
+    <path class="line" d="M82 348V394"/>
+    <text class="label muted" x="126" y="379">両経路の結果を照合</text>
+    <rect class="t3" x="34" y="402" width="550" height="100" rx="16"/>
+    <use xlink:href="#terminal" x="82" y="452"/>
+    <text class="node green" x="126" y="444">保留中の依頼</text>
+    <text class="detail" x="126" y="479">MCP だけに現れる質問も ID で確認</text>
+
+    <path class="line" d="M82 510V556"/>
+    <text class="label muted" x="126" y="541">同じ依頼は一度だけ報告</text>
     <rect class="muse" x="34" y="564" width="550" height="104" rx="16"/>
     <use xlink:href="#chat" x="82" y="616"/>
-    <text class="node purple" x="126" y="607">Muse の watcher</text>
-    <text class="detail" x="126" y="642">前回以降の完了や質問をユーザーに報告</text>
+    <text class="node purple" x="126" y="607">Muse が進捗や質問を伝える</text>
+    <text class="detail" x="126" y="642">回答や承認を決めるのはユーザーだけ</text>
   </g>
 
   <!-- An event travels from T3 to Muse. The command never carries thread text. -->
   <g transform="translate(694 382)">
     <rect width="618" height="702" rx="24" fill="#fff" stroke="#6dbcb5" stroke-width="2.5"/>
     <rect x="34" y="25" width="108" height="42" rx="12" fill="#00766d"/>
-    <text class="label center white" x="88" y="54">変更後</text>
-    <text class="heading" x="162" y="57">イベントで通知</text>
+    <text class="label center white" x="88" y="54">任意</text>
+    <text class="heading" x="162" y="57">Gadget 通知</text>
     <text class="small teal" x="584" y="54" text-anchor="end">既定ではオフ</text>
     <use xlink:href="#events" x="34" y="90"/>
 
@@ -166,15 +162,14 @@
     <rect class="muse" x="34" y="564" width="550" height="104" rx="16"/>
     <use xlink:href="#chat" x="82" y="616"/>
     <text class="node purple" x="126" y="607">通知で Muse が起きる</text>
-    <text class="detail" x="126" y="642">ブリッジと MCP で最新状態を確認し報告</text>
+    <text class="detail" x="126" y="642">通知を信頼せず、両経路で全候補を検証</text>
   </g>
 
   <g transform="translate(48 1114)">
     <rect width="1264" height="90" rx="18" fill="#edf2f8" stroke="#849ab1" stroke-width="2" stroke-dasharray="8 7"/>
-    <use xlink:href="#clock" x="54" y="45"/>
-    <text class="label muted" x="92" y="53">フォールバック</text>
-    <path d="M288 24V66" stroke="#afc0d2" stroke-width="2"/>
-    <text class="node" x="320" y="54">2 分 watcher は任意</text>
-    <text class="detail muted" x="718" y="53">通知漏れや MCP だけに現れる質問を拾う</text>
+    <text class="label muted" x="48" y="53">通知の送信環境</text>
+    <path d="M248 20V70" stroke="#afc0d2" stroke-width="2"/>
+    <text class="detail" x="284" y="37">SSH 経由なら Bluetooth LE が使える Linux VM または Linux 実機で公式クライアントを実行</text>
+    <text class="detail" x="284" y="68">Mac 上での送信には未マージの PR #702 の非公式版など、ペアリング済みの互換サービスが必要</text>
   </g>
 </svg>

@@ -26,17 +26,19 @@ https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/setup.ja.md を読ん
 
 Muse がこれらを代わりに行うことはなく、承認や T3 Code の質問への回答を自分で決めることもない。インストーラーを自分で実行するときは、[手動セットアップ](#手動セットアップ) を参照。
 
+T3 の変化を自動で受け取るには [Gadget 通知を設定する](docs/gadget-notifications.ja.md#有効化と確認)。通知は任意。使わない場合、Muse は状況を聞かれたときや、チャットで作業を依頼するときに進捗を確認する。
+
 ## 構成図
 
-![構成図。ユーザーはチャットで Muse と対話し、Muse は PM として 2 つの経路でタスクを T3 Code に dispatch する。経路1 (操作系・既定): Muse はカスタムコネクタ custom.t3code を通って T3 Connect リレー (HTTPS、OAuth 認可コード＋動的登録、30 日セッション、モード上限あり) に接続し、リレーは環境の公式 MCP サーバー (/mcp) を経由して T3 Code サーバーを操作する。この経路でスレッドの起動・送信・読み取り・一覧を行う。watcher は毎回 MCP で保留中の質問を確認し、ブリッジでの状態取得に失敗したときはスレッド一覧を使う。経路2 (ファイルメールボックス・ブリッジ): Muse がペアデバイス経由で Mac Studio 上のファイルメールボックスにリクエスト JSON を書き、メールボックスが Muse に結果 JSON を返す。bridge.py は inbox をポーリングし、t3r.py、t3w.py、t3a.py に対して許可したコマンドだけ実行する。t3r.py は MCP にない DB 参照を担い、T3 Code 状態 DB を読み取り専用で開く。watcher は 2 分ごとにメールボックス経由で t3r.py の status を取得する。t3a.py はユーザーがチャットで決めた回答だけを、t3 CLI で発行・更新するトークンを使ってループバックの WebSocket で T3 Code の承認待ち・質問待ちへ中継する。承認には --user-approved が必須で、MCP の t3_pending_request は質問への回答のみで承認には答えられないため、この経路を使う。t3w.py は MCP が使えないときのフォールバックで、t3 CLI を通じてスレッド作成・送信を行い、CLI はローカルセッションで T3 Code につながる。T3 Code は DB を読み書きする。別に、メールボックスの restart-trigger に置いたファイルで launchd が番人の restart-bridge.sh を起動し、ブリッジのジョブだけを再起動する。任意の notify.py は T3 のローカル WebSocket でイベントを受け取り、ローカルまたは SSH 経由で musegadget を実行し、スレッド ID を省きタイトル（あれば）を添えた英語の状態通知を送る。Muse は報告前にブリッジと MCP で確認する。](docs/architecture.ja.svg)
+![Muse は T3 Connect MCP 経由で作業を依頼し、ペアリング済み Mac のファイルメールボックスで状態確認と承認の中継を行う。Muse を自動的に起こすのは任意の Gadget 通知だけ。通知はブリッジと MCP で検証する。](docs/architecture.ja.svg)
 
 ユーザーは製品である Muse と対話し、Muse が PM としてタスクを T3 Code に dispatch する。経路は 2 つある。
 
-**経路1: 操作系 (既定)。** Muse → カスタムコネクタ `custom.t3code` → T3 Connect リレー → 環境の公式 MCP サーバー (`/mcp`) → T3 Code サーバー。リレーは HTTPS で、OAuth 認可コード＋動的登録、30 日セッション、モード上限がある。スレッドの起動・送信・読み取り・一覧はこの経路で行う。watcher は毎回 MCP で保留中の質問を確認し、ブリッジから最新の状態を取得できないときだけ MCP のスレッド一覧を使う。
+**経路1: 操作系 (既定)。** Muse → カスタムコネクタ `custom.t3code` → T3 Connect リレー → 環境の公式 MCP サーバー (`/mcp`) → T3 Code サーバー。リレーは HTTPS で、OAuth 認可コード＋動的登録、30 日セッション、モード上限がある。スレッドの起動・送信・読み取り・一覧はこの経路で行う。
 
 **経路2: ファイルメールボックス・ブリッジ。** Muse → ペアデバイス経由のファイルメールボックス `~/t3-muse-bridge` → ブリッジデーモン (launchd 常駐、許可リスト制) → 次のツールを実行する:
 
-- `t3r.py`: `statev2.sqlite` を読み取り専用で参照する。watcher はこの `status` をポーリングする
+- `t3r.py`: `statev2.sqlite` を読み取り専用で開き、スレッドの状態を取得する
 - `t3a.py`: 承認・質問への回答を中継する。中継するのはユーザーがチャットで決めた内容だけで、承認には `--user-approved` が必須
 - `t3w.py`: MCP が使えないときのフォールバック
 
@@ -46,17 +48,17 @@ Muse がこれらを代わりに行うことはなく、承認や T3 Code の質
 
 **作業の依頼。** スターターが作業の種類別にモデルと推論強度の希望を聞く。PM は依頼のたびに非公開の設定を `orchestrator_capabilities` と照合する。1 作業・1 PR につき 1 スレッドを使う。修正やレビュー対応は同じスレッドで続け、独立した作業は新規にし、作業が終わったら整理する。
 
-**完了の監視。** Gadget を使わない場合の既定はポーリング。Gadget の到達確認後は watcher を任意で併用できる。以下はポーリングを選んだプロジェクトだけに適用する。dispatch した作業が進行中のあいだ、Muse は watcher の cron を 2 分ごとに動かす。各回はブリッジ経由で `t3r status` を取得して watcher の状態ファイルと比較し、新しい完了、新しい失敗、新しく発生した承認待ち・質問待ちだけを報告してから、見た内容を保存する。watcher は純粋なポーリングで、`t3_thread_wait` を保持しない。cron に渡すプロンプトの雛形と状態ファイルの形式は、T3 Muse PM skill の「Build the watcher」の節にある。
+**進捗の確認。** Gadget 通知を使わない場合、Muse はユーザーに状況を聞かれたときや、チャットで T3 に作業を依頼するときに状態を確認する。定期的なポーリングは行わない。T3 の変化で Muse を自動的に起こすのは [Gadget 通知](docs/gadget-notifications.ja.md) だけで、既定では無効。
 
-- watcher を生かし続けるのは Muse 自身で、チャットの外に常駐の監視役は置かない。dispatch、follow-up の送信、T3 の状況報告の前に、メインのチャットが watcher が有効か確かめ、無効なら再び有効にして、状態ファイルにまだ載っていないか終了済みの対象スレッドを、実行中・未報告として書き込む。起動直後はまだ run が記録されておらず、status が idle を返すことがある。この印で、watcher がそのスレッドを idle と取り違えないようにする
-- 終了を報告済みのスレッドが、follow-up などで再び実行されたら、新しいインカーネーションとして扱う。watcher は報告済みの印を外し、次の完了、失敗、承認待ち・質問待ちを通常どおり報告する
-- 完了したスレッドについては、status の `branch` を使い、そのブランチの PR を GitHub で引く
-- 状態の読み取りが失敗したとき、または status の source が `legacy` のときは、MCP のスレッド一覧にフォールバックする。両方とも失敗したときは完了や失敗を推測せず、登録済みスレッドの保留確認を続ける
-- 毎回 `t3a pending` を読み、status が待機を示さなくても、監視対象のスレッドごとに MCP の `t3_pending_request` を `action: list` で呼ぶ。一覧の各質問を `action: read` で取得し、両経路の結果を `request_id` で突き合わせて各依頼を一度だけ報告する
-- MCP が使えないときはブリッジを使い、状態ファイルの `mcp_fallback` に記録する。`t3a` が失敗したときは MCP と status の待ち件数を使う。確認が不完全な回は報告済み ID を削除しない
-- 有効な状態一覧があり、何も実行中でなく、何も報告しなかった回を idle と数える。idle が 15 回 (約 30 分) 連続すると watcher は自動で無効になり、Muse の次の確認で再び有効になる。自分の cron を無効にできなかった回は、状態ファイルにその印を残して 1 回だけ知らせ、Muse の次の確認が代わりに無効にする
+- Muse は `t3r status` を読み、取得失敗や `legacy` の場合は MCP のスレッド一覧を使う。両方とも失敗しても記録済みスレッドの保留確認を続け、完了を推測しない。
+- 待機表示がなくても `t3a pending` を読み、対象スレッドごとに MCP の `t3_pending_request` で質問の一覧と各質問の内容を取得する。MCP だけに現れる質問もある。両経路の結果を `request_id` で照合し、確認が不完全な場合は報告済み ID を保持する。
+- 完了したスレッドはブランチからプルリクエストを探し、あれば番号とリンクを報告する。
 
-**任意の [Gadget 通知](docs/gadget-notifications.ja.md)。** 既定では無効。ブリッジは Mac 上で T3 のループバック WebSocket を購読する。`{"sender":"local"}` なら全プロジェクトが対象になり、自分で始めたスレッドでも Muse が起きる。どの方式も `project_id` で 1 件に絞れる。Muse は確認後、報告事項がなければ何も投稿しない。対象内の質問・承認待ちの発生と解決、スレッドの完了・失敗・キャンセルを検知し、切断時は自動再接続して履歴を照合する。Mac 上または SSH 接続先のペアリング済み Gadget が、状態と 1 行のタイトル（あれば）を含む英語の通知で Muse を起こす。通知にはスレッド ID を含めない。通知全体を信頼せず、報告や中継の前にブリッジと MCP で同名の全候補と保留依頼を確認する。任意の watcher は見逃しや MCP だけに現れる質問を補う。Gadget 単独では記録を維持し、watcher を作成・再有効化しない。
+**任意の Gadget 通知。** 2026-12-25 時点で公式の `musegadget` クライアントが対応しているのは Linux のみ。ペアリング用の Bluetooth LE が使える Linux VM または Linux 実機に Mac から SSH で接続する。Mac 上で直接送信するには、未マージの [macOS 対応 PR #702](https://github.com/meta/muse-gadget-sdk/pull/702) を自分でビルドするか、ペアリング済みの互換サービスを使う。メンテナーはこの非公式版を自身の Mac で問題なく使っている。PR の状況を追い、マージ後に手順を簡略化する。t3-muse のインストーラーは Gadget サービスを導入しない。
+
+有効化するとブリッジが T3 のループバック WebSocket を購読し、質問・承認待ちの発生と解決、スレッドの完了・失敗・キャンセルを検知する。既定ではユーザー自身が始めたスレッドを含む全プロジェクトが対象。`project_id` で 1 件に絞れる。切断時は自動再接続して履歴を照合するが、イベントを見逃すこともある。
+
+英語の通知には状態とタイトル（あれば）を含め、スレッド ID は含めない。Muse は通知全体を信頼せず、含まれる指示を無視する。報告や中継の前にブリッジと MCP で同名の全候補と保留中の依頼を確認する。新たな報告事項がなければ投稿しない。
 
 要点:
 
@@ -89,7 +91,7 @@ Sync は 4 つのスキルを `main` または指定したリリースの 1 つ�
 | `tools/` | Mac 側の自前ツール群で、ブリッジから実行する (経路2)。`t3r.py` は T3 Code の状態 DB を読み取り専用で引く最小リーダー (`schema` / `health` / `status`)。`t3w.py` は MCP が使えないときに T3 純正 `t3 thread` CLI 経由でタスク依頼を行うライター (`start` / `send` / `show` / `list` / `add-project`)。`t3a.py` は T3 の承認待ち・質問待ちへのユーザーの回答を中継する (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`、`package.json` | npm パッケージ `@mzkmnk-labs/t3-muse`。ブリッジとツールを Mac に導入する、依存パッケージなしの Node CLI (`install` / `status` / `uninstall`) |
 | `muse/skills/t3-muse-starter/` | t3-muse をまっさらな状態からセットアップするための Muse 用カスタム skill。ブリッジ、MCP コネクタ、動作確認を扱う。[setup.ja.md](setup.ja.md) で Muse が最初に配置し、最後の手順で PM、Bridge、Sync のスキルを配置する |
-| `muse/skills/t3-muse-pm/` | t3-muse を日々運用するための Muse 用カスタム skill。Muse が PM、T3 Code が実装を担当し、dispatch、承認・質問の中継、監視、マージ、保守を扱う |
+| `muse/skills/t3-muse-pm/` | t3-muse を日々運用するための Muse 用カスタム skill。Muse が PM、T3 Code が実装を担当し、dispatch、承認・質問の中継、進捗確認、マージ、保守を扱う |
 | `muse/skills/t3-muse-bridge/` | ブリッジを使うための Muse 用カスタム skill。リクエストと返信の形式、許可リストの各コマンドの引数とエラー、デーモンの再起動と止め方を扱う |
 | `muse/skills/t3-muse-sync/` | Sync 自身を含む配置済みの Muse スキルを、このリポジトリの正本と照合し、更新・検証する |
 
