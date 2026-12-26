@@ -18,14 +18,14 @@ timing. The film is independent of the npm installer.
 
 | Frames at 60 fps | Action | Source |
 | --- | --- | --- |
-| 0–59 | Lou, keyboard, halftone and badge | [sequences.mjs](sequences.mjs) |
+| 0–59 | Wordmark match cuts across four backgrounds | [sequences.mjs](sequences.mjs) |
 | 60–119 | Four words, 15 frames each | [sequences.mjs](sequences.mjs) |
 | 120–179 | A paper plane flies through clouds | [art.mjs](art.mjs), [sequences.mjs](sequences.mjs) |
 | 180–539 | Dispatch, permission and completion, two seconds each | [phone.mjs](phone.mjs) |
-| 540–629 | Bell, check, key and Lou | [sequences.mjs](sequences.mjs) |
+| 540–629 | Bell, check, split wordmark and paper plane | [sequences.mjs](sequences.mjs) |
 | 630–779 | Wordmark, positioning line and repo | [sequences.mjs](sequences.mjs) |
 
-[studio.py](studio.py) creates the models, lights and camera in Blender.
+[studio.py](studio.py) renders the bell, approval coin, check and clouds in Blender.
 [render.mjs](render.mjs) composites the turntables, applies motion blur within
 cuts and sends frames to FFmpeg. The cover uses the end composition without
 film grain. [mix.py](mix.py) synthesizes and positions Foley by frame.
@@ -58,19 +58,23 @@ renders are missing.
 
 The full Blender pass reuses PNGs in `build/plates/`. After editing a model
 move its cached frames out of that directory and repeat the Blender command.
-Append `-- lou` to render only Lou, or use `key`, `cloud`, `bell`, `check` or
+Append `-- bell` to render only the bell, or use `cloud`, `check` or
 `decision`. The approval coin shares the check mesh. Refresh both when editing
 the check. For edits to the chat or timing, reuse the plates and rerun
 `npm run render`. For covers alone, run `npm run covers`.
 
 ## Materials
 
-- The Lou inlay and avatar, DM Sans, palette, phone proportions and closing
-  line come from the t3-muse landing page in the portfolio at
-  `fa4ba8836cc9d5d1be01d56e93c54c27875f9a25`. The font carries its
+- Lou appears only in the original portfolio [icon](assets/lou.png) and
+  [Muse chat portrait](assets/lou-avatar.webp). Both files are unchanged
+  from `public/oss/t3-muse/` in the portfolio. The title uses the icon at
+  or below its native 180 px size.
+- DM Sans, the palette, phone proportions and closing line also come from
+  the portfolio landing page at `fa4ba8836cc9d5d1be01d56e93c54c27875f9a25`.
+  The font carries its
   [SIL Open Font License](assets/OFL.txt).
-- The film uses newly modeled geometry, hand-drawn interface controls and
-  original motion. No promo footage or private messages are included.
+- The film uses hand-drawn interface controls and original motion. No
+  promo footage or private messages are included.
 - [flight.wav](assets/flight.wav) is the original instrumental generated for
   this edit with OpenAI Sound. It is the dry music stem. The mix script writes
   separate effects and mix files under `build/` so the music can be replaced

@@ -1,5 +1,4 @@
 // Flight plan. Cut numbers are counted in eighth notes (15 frames).
-import { createCanvas } from '@napi-rs/canvas'
 import {
   W,
   H,
@@ -33,7 +32,6 @@ import {
   tau,
   sin,
   cos,
-  round,
   abs,
   ink,
   violet,
@@ -41,21 +39,13 @@ import {
 } from './art.mjs'
 import { product } from './phone.mjs'
 
-function louMedallion(x, y, size, angle, k, material) {
-  group(x, y, angle, size / 800, () => {
-    shadow('#44126430', 45, 25, () => dot(0, 0, 398, 'white'))
-    dot(0, 0, 377, material)
-    c.save()
-    // The bob breaks the top edge while the jersey tucks into the rim.
-    c.beginPath()
-    c.arc(0, 0, 377, 0, pi)
-    c.lineTo(-540, -534)
-    c.lineTo(540, -534)
-    c.lineTo(540, 0)
-    c.clip()
-    plate('lou', k, 0, -66, 935)
-    c.restore()
-  })
+// Hold the wordmark on one optical axis across the opening match cuts.
+// Only the portfolio PNG appears with it, never a rendered portrait.
+function mark(x, y, d) {
+  shadow('#29104424', 18, 9, () => image(icon, x, y, Math.min(d, icon.width)))
+}
+function title(str, x, y, size, color, weight = 750) {
+  text(str, x, y + size * 0.346, size, weight, color, 'center', -0.022)
 }
 function rays(x, y, r, n, col, a) {
   group(x, y, a, 1, () => {
@@ -70,92 +60,66 @@ function rays(x, y, r, n, col, a) {
     c.fill()
   })
 }
-function field(f) {
-  rect(0, 0, W, H, 0, grad(0, 0, W, H, '#5120b7', '#ad82ff', '#6034b9'))
-  group(X, Y, 0.13, 1, () => {
-    const d = 860 - 63 * out(f / 14),
-      s = d * 0.816
-    for (let row = -2; row <= 2; row++)
-      for (let col = -2; col <= 2; col++) {
-        if (!(row || col)) continue
-        const x = col * s,
-          y = row * s
-        if (abs(x) > X + 500 || abs(y) > Y + 500) continue
-        group(x, y, 0, 1, () => {
-          shadow('#2c085c9c', 38, 30, () =>
-            rect(
-              -0.38 * d,
-              -0.38 * d,
-              0.76 * d,
-              0.76 * d,
-              132,
-              grad(0, -310, 0, 290, '#f2deff', '#8c5ee7', '#7856ba'),
-            ),
-          )
-          rect(-0.353 * d, -0.36 * d, 0.706 * d, 0.69 * d, 120, grad(0, -277, 65, 300, '#eadaff', '#ceb3ff'))
-          star(0, 0, 145, '#986ddf', 0.07)
-        })
-      }
-    shadow('#1d034f99', 56, 55, () =>
-      plate('key', 0.15 + 0.45 * out(f / 22), 0, -36 + 35 * smooth(f / 14), d * 1.06),
-    )
-  })
-}
-// A screen-printed match frame. Dot size and ink come from the turntable.
-const prints = new Map()
-function print(k, x, y, d, angle, mode) {
-  const idx = round(k * 80),
-    key = mode + '-' + idx
-  if (!prints.has(key)) {
-    c.save()
-    c.resetTransform()
-    c.clearRect(0, 0, 700, 700)
-    plate('lou', k, 350, 350, 700)
-    c.restore()
-    const pixels = c.getImageData(0, 0, 700, 700).data
-    const canvas = createCanvas(1080, 1080),
-      ctx = canvas.getContext('2d')
-    for (let j = 0; j < 700; j += 5) {
-      for (let i = (j % 2) * 2; i < 700; i += 5) {
-        const n = (j * 700 + i) * 4
-        if (pixels[n + 3] < 100) continue
-        const l = (pixels[n] * 0.28 + pixels[n + 1] * 0.56 + pixels[n + 2] * 0.16) / 255
-        ctx.fillStyle = mode ? (l > 0.55 ? '#ffd5a4' : '#e0a6ff') : l > 0.62 ? '#fff3c6' : '#b69cff'
-        ctx.beginPath()
-        ctx.arc(i * 1.54, j * 1.54, 0.24 + 5.35 * l, 0, tau)
-        ctx.fill()
-      }
+function threads(t) {
+  rect(0, 0, W, H, 0, grad(0, 0, W, H, '#12002e', '#381071', '#180533'))
+  glow(X, Y, 845, '#7132d4aa', '#6426c700')
+  group(X, Y, -0.18 + t * 0.09, tall ? 0.8 : 1, () => {
+    const strokeColor = grad(-1030, 0, 1030, 0, '#7543ea', '#efc1ff', '#9977fc', '#ef9968', '#b685ff')
+    for (let i = 0; i < 37; i++) {
+      const q = i / 36
+      c.beginPath()
+      c.ellipse(0, 0, 845 + 100 * q, 217 + 344 * q, 0.67 * sin(t + q * 1.1) - 0.49, 0, tau)
+      stroke(strokeColor, i % 9 === 0 ? 3.5 : 1.15)
     }
-    prints.set(key, canvas)
-  }
-  rect(0, 0, W, H, 0, mode ? '#46129e' : '#170335')
-  rays(X, Y, 2110, 21, mode ? '#6022bd' : '#271152', angle)
-  image(prints.get(key), x, y, d, angle)
-  sparkles(X, Y, 498, idx, '#fff')
+  })
 }
 function opening(f) {
   const cut = Math.floor(f / 15),
     t = f % 15,
     k = t / 15
+  const size = tall ? 225 : 326
+  const zoom = 1 - out(t / 14)
   if (cut === 0) {
     sky(f)
-    plate('cloud', 0, X - 535, Y - 234, 637, -0.16)
-    plate('cloud', 1, X + 564, Y + 135, 885, 0.13)
-    const zoom = 1 - out(t / 22)
-    const size = tall ? 1260 : 1240
-    if (tall) louMedallion(X, Y + 51, 1080 + 400 * zoom, -0.1 * k, 0.26 + 0.33 * k, violet)
-    else plate('lou', 0.26 + 0.33 * k, X, Y + 59 - 81 * zoom, size + 552 * zoom, -0.1 * k)
-    sparkles(X, Y + 60, 554, t, 'white')
-    star(X + 258 - 173 * zoom, Y + 142, 66 * sin(k * pi), 'white', 0.31)
-  } else if (cut === 1) field(t)
-  else if (cut === 2)
-    print(0.6 - 0.24 * k, X, Y + (tall ? 301 : 75), tall ? 1540 : 1280, 0.095 - 0.28 * k, false)
-  else {
-    rect(0, 0, W, H, 0, grad(0, 0, W, H, '#ffad75', '#ffdeca'))
-    rays(X, Y, 2140, 16, '#fff8ef44', 0.2 + k * 0.08)
-    const d = 810 - 127 * out(t / 16) - 109 * smooth((t - 9) / 6)
-    louMedallion(X, Y + 28, d, -0.12 + 0.23 * k, 0.32 + 0.24 * k, '#ae8af7')
-    sparkles(X, Y, 475, f, ink)
+    for (const sign of [-1, 1]) {
+      plate(
+        'cloud',
+        sign > 0 ? 1 : 0,
+        X + sign * (X * 0.7 + 96 * k),
+        Y + sign * Y * 0.7,
+        962 - 242 * k,
+        -0.12,
+      )
+    }
+    star(X - size * 1.85, Y - 183, 51 + k * 26, '#fff', k * 0.2)
+    star(X + size * 1.82, Y + 263, 71 - k * 24, violet, -0.15)
+    mark(X, Y - 230 - 24 * zoom, 175)
+    title('t3-muse', X, Y + 39, size * (1 + 0.105 * zoom), ink)
+  } else if (cut === 1) {
+    rect(0, 0, W, H, 0, '#ffccb0')
+    const pitch = size * 0.85
+    for (let i = -6; i <= 6; i++) {
+      if (Math.abs(i * pitch) > Y + pitch) continue
+      const shift = (i % 2 ? 1 : -1) * (k - 0.5) * size
+      if (i) title('t3-muse', X + shift, Y + 39 + i * pitch, size, '#f99865')
+    }
+    title('t3-muse', X, Y + 39, size, ink)
+  } else if (cut === 2) {
+    threads(k)
+    title('t3-muse', X, Y + 39, size * (0.98 + k * 0.05), cream)
+    star(X + size * 1.68, Y - 142, 50 + k * 24, '#ffd6af', -0.15)
+  } else {
+    rect(0, 0, W, H, 0, violet)
+    rays(X, Y, 2130, 21, '#8058d2', -0.08 + k * 0.13)
+    const release = smooth((t - 9) / 6)
+    group(X, Y + 39, 0, 1 - release * 0.12, () => {
+      for (let j = 6; j > 0; j--) {
+        const delta = j * (3 + 7 * zoom)
+        title('t3-muse', -delta, delta, size, j > 3 ? ink : '#ffae75')
+      }
+      title('t3-muse', 0, 0, size, cream)
+    })
+    mark(X, Y - lerp(230, tall ? 226 : 301, release), 172 - 13 * release)
   }
 }
 const words = [
@@ -265,6 +229,12 @@ function flight(f) {
     plate('cloud', 0.5, X + 1430 - 1090 * wipe, Y - 831 + 644 * wipe, 2470 * wipe, -0.16)
   }
 }
+// The last plane shot and end card share a position and scale at frame 630.
+const landingX = X + (tall ? 242 : 568)
+const landingY = Y - (tall ? 541 : 295)
+const landingScale = tall ? 0.94 : 1
+const landingSize = 254
+
 function rush(f) {
   const cut = Math.floor(f / 15),
     t = f % 15,
@@ -288,76 +258,116 @@ function rush(f) {
       -0.19 + 0.25 * u,
     )
     sparkles(X, Y, 479, t, 'white')
-  } else if (cut === 2) field(14 - t)
-  else if (cut === 3) print(0.29 + 0.43 * u, X, Y + 70, tall ? 1990 : 1400, 0.13 - 0.18 * u, true)
-  else {
-    sky(f)
-    rays(X, Y, 2100, 19, '#fff9ee49', f * 0.003)
+  } else if (cut < 4) {
+    // Expand the two halves of the name on successive eighth notes.
+    const first = cut === 2
+    if (first) {
+      rect(0, 0, W, H, 0, '#ffcaab')
+      rays(X, Y, 2100, 18, '#ffb481', 0.16 - u * 0.08)
+    } else threads(1 + u)
+    const size = (first ? 726 : tall ? 340 : 518) * (0.9 + 0.1 * out(t / 8) + 0.045 * u)
+    group(X, Y, (first ? -1 : 1) * 0.075 * (1 - u), 1, () => {
+      title(first ? 't3' : 'muse', 0, 0, size, first ? ink : cream, 900)
+    })
+    if (first) sparkles(X, Y, 480, t)
+  } else {
     const v = (f - 60) / 30
-    const d = 1710 - 968 * out(v * 1.14) - 75 * v
-    louMedallion(X, Y + 35, d, 0.08 - 0.2 * sin(v * pi), 0.98 - 0.64 * out(v), violet)
-    sparkles(X, Y, 490, f)
-  }
-}
-function resolve(f, cover = false) {
-  const t = cover ? 77 : f
-  const slide = out(t / 32),
-    enter = out((t + 1) / 25),
-    breath = sin(t * 0.04)
-  const px = tall ? X : 1434,
-    py = tall ? 648 : 552
-  const x = lerp(X, px, slide),
-    y = lerp(Y + 35, py, slide)
-  const d = (tall ? 683 : 666) + breath * 6
-  rect(0, 0, W, H, 0, grad(0, 0, W, H, '#fff9f5', '#fbf1ff', '#e6daff'))
-  glow(px, py, 761, '#d8c3ff', '#e9ddff00')
-  group(x, y, 0, 1, () => {
+    sky(f)
+    // Bank through a close pass, then pull back as the plane lands.
+    for (let j = 0; j < 11; j++) {
+      const r = 1360 * (1 - ((v + j / 11) % 1))
+      dot(X, Y, r)
+      stroke('#ffffff72', 1 + r / 123)
+    }
+    const x = lerp(X - 217, landingX, smooth(v))
+    const y = lerp(Y + 172, landingY + 55, smooth(v))
+    const scale = lerp(319, landingSize * landingScale, v) + 654 * sin(pi * v) ** 4
     trail(
       [
-        [-401, 65],
-        [-267, -194, 491, -342, 450, -48],
-        [427, 145, -124, 317, -373, 236],
-        [-469, 201, -467, 119, -401, 65],
+        [-280, H],
+        [X - 222, H, X - 384, Y + 162, x, y],
       ],
-      '#af88ee',
-      3.5,
+      violet,
+      5,
+      -f * 5,
+      [17, 20],
+    )
+    shadow('#37046733', 43, 46, () =>
+      plane(x, y, scale, -0.59 + 0.32 * sin(v * tau), 0.17, -0.65 + 0.28 * sin(v * tau), 1),
+    )
+  }
+}
+
+// Nest the lavender and apricot waves around the title's clear space.
+function waves(t) {
+  rect(0, 0, W, H, 0, grad(0, 0, W, H, '#fff9ef', '#fff8f6', '#f4edff'))
+  const drift = 24 * sin(t * 0.023)
+  for (const upper of [true, false]) {
+    group(upper ? 0 : W, upper ? 0 : H, upper ? 0 : pi, 1, () => {
+      for (let i = 0; i < 4; i++) {
+        const h = H * (tall ? 0.253 : 0.307) - (tall ? 92 : 70) * i
+        c.beginPath()
+        c.moveTo(-1, -1)
+        c.lineTo(-1, h)
+        c.bezierCurveTo(W * 0.17, h + 48 + drift, W * 0.196, h * 0.1 - i * 66, W * 0.415, h * 0.328 - i * 57)
+        c.bezierCurveTo(W * 0.66, h * 0.68 - i * 40 - drift, W * 0.77, -32 - i * 106, W + 1, -36 - i * 40)
+        c.closePath()
+        const tones = upper
+          ? ['#ece1ff', '#d7c1ff', '#bb99ff', '#a67bf3']
+          : ['#ffeadb', '#ffd2b2', '#ffb57f', '#ff9d66']
+        c.fillStyle = tones[i]
+        c.fill()
+      }
+    })
+  }
+}
+function resolve(t) {
+  waves(t)
+  const lift = out(t / 31)
+  const orbit = sin(t * 0.042)
+  group(landingX + 18 * orbit, landingY + 55 * (1 - lift) - 12 * orbit, 0, landingScale, () => {
+    trail(
+      [
+        [-696, -491],
+        [-765, -187, -499, 53, -324, -30],
+        [-168, -104, -360, -164, -364, -49],
+        [-369, 61, -212, 101, -39, 18],
+      ],
+      '#8058ce',
+      4,
       -t * 1.5,
-      [11, 15],
+      [12, 16],
     )
-    const k = 0.34 + 0.22 * out(t / 38) - 0.035 * smooth((t - 27) / 19)
-    louMedallion(
-      0,
-      0,
-      d,
-      -0.07 + 0.09 * enter + 0.033 * breath,
-      k,
-      grad(0, -211, 0, 380, '#9b72fd', '#5825bd'),
+    shadow('#30106820', 23, 22, () =>
+      plane(0, 0, lerp(landingSize, 129, lift), -0.59 + 0.032 * orbit, 0.17, -0.65, 1),
     )
-    star(-357, -249 + 11 * breath, 53, violet, -0.21)
-    star(317, -307 - 7 * breath, 65, '#ff9957', 0.1)
-    star(382, -212 + 9 * breath, 26, violet, 0.2)
-    star(295, 229 - 10 * breath, 36, 'white', 0.13)
-    const a = -0.42 - 0.041 * breath
-    plane(-358 + 18 * breath, 235 - 16 * breath, 101, a, 0.18, -0.57, 1)
   })
-  const tx = tall ? X : 546,
-    ty = tall ? 1263 : 553
-  const show = out((t - 11) / 17)
-  opacity(show, () =>
-    group(tx, ty + 53 * (1 - show), 0, 0.953 + 0.047 * show, () => {
-      text('t3-muse', 0, 0, tall ? 213 : 227, 750, ink, 'center', -0.022)
-    }),
-  )
-  const line = out((t - 16) / 20)
+  const titleY = Y - (tall ? 6 : 43)
+  const entrance = out((t + 1) / 19)
+  const size = tall ? 225 : 281
+  const iconX = tall ? X : X - 567
+  const iconY = tall ? titleY - 265 : titleY
+  opacity(entrance, () => mark(iconX, iconY + 63 * (1 - entrance), 150 + 26 * entrance))
+  opacity(entrance, () => title('t3-muse', tall ? X : X + 110, titleY + 74 * (1 - entrance), size, ink))
+  const line = out((t - 8) / 23)
   opacity(line, () =>
-    text('Muse plans. T3 Code builds.', tx, ty + 108 + 36 * (1 - line), 60, 620, violet, 'center', -0.022),
+    text(
+      'Muse plans. T3 Code builds.',
+      X,
+      titleY + (tall ? 218 : 220) + 47 * (1 - line),
+      tall ? 60 : 72,
+      620,
+      violet,
+      'center',
+      -0.022,
+    ),
   )
-  const link = out((t - 22) / 22)
+  const link = out((t - 17) / 23)
   opacity(link, () =>
     text(
       'github.com/mzkmnk-labs/t3-muse',
-      tx,
-      ty + (tall ? 246 : 225) + 18 * (1 - link),
+      X,
+      titleY + (tall ? 352 : 342) + 29 * (1 - link),
       tall ? 39 : 36,
       450,
       '#58446f',
@@ -365,9 +375,11 @@ function resolve(f, cover = false) {
       -0.018,
     ),
   )
+  star(X - (tall ? 355 : 776), titleY - (tall ? 264 : 159), 44 + 4 * orbit, '#ff9960', 0.16)
+  star(X + (tall ? 415 : 738), titleY + (tall ? 404 : 127), 41 - 6 * orbit, '#9165df', -0.21)
 }
 export function draw(f) {
-  if (f === 'cover') return resolve(77, true)
+  if (f === 'cover') return resolve(77)
   if (f < 60) opening(f)
   else if (f < 120) type(f - 60)
   else if (f < 180) flight(f - 120)

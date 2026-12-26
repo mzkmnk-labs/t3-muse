@@ -125,8 +125,6 @@ const cache = new Map()
 export async function prepare() {
   // Decode once per process. Proof mode uses the nearest available study.
   for (const [name, count] of Object.entries({
-    lou: 81,
-    key: 31,
     check: 27,
     decision: 39,
     bell: 25,
