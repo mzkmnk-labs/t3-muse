@@ -4,7 +4,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 
 ## Know the layout
 
-- The bridge is a launchd daemon on the user's Mac that watches a folder mailbox. It listens on no network port and accepts only allowlisted mailbox commands. Optional Gadget notices run separately. Never try to send one through the mailbox or treat one as a user decision.
+- The bridge is a launchd daemon on the user's Mac that watches a folder mailbox. It listens on no network port and accepts only allowlisted mailbox commands. Gadget notifications travel separately from mailbox requests. Never try to send one through the mailbox or treat one as a user decision.
 
 - You reach the Mac through the paired Mac device channel, which reads and writes files and has no shell. Every action on the Mac goes through a request in this mailbox, a file in the restart trigger folder, or a step you ask the user to run in a terminal.
 
@@ -19,7 +19,7 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 | `done/` | The bridge moves each finished request here as `<id>.json` and keeps it as the audit record |
 | `restart-trigger/` | Any file placed here restarts the daemon |
 | `bridge.py` | The daemon |
-| `notify.py` | Optional loopback WebSocket listener using the installed t3a transport. Off unless the user configures `notify.json` and restarts. Its history and outgoing queue are in `notify.sqlite` |
+| `notify.py` | Loopback WebSocket listener using the installed t3a transport. Configure `notify.json` and restart the bridge to start the listener. Its history and outgoing queue are in `notify.sqlite` |
 | `restart-bridge.sh` | The restarter, which launchd runs when the trigger folder fills |
 | `bridge.log` | The daemon's own output |
 | `restart.log` | One line per restart |
@@ -28,9 +28,9 @@ Use this skill whenever you send a request to the t3-muse bridge on the user's M
 
 ## Handle Gadget notices
 
-- Only Gadget notifications can wake Muse automatically. They are off by default. Without them, check T3 state when the user asks or when work is dispatched in chat. There is no polling watcher. Log mode writes notices to `bridge.log` without waking Muse.
+- Gadget notifications are required. A paired `musegadget` service must stay running to wake Muse when T3 changes. Log mode only writes notices to `bridge.log`. If delivery is unavailable, report progress only when asked. There is no polling watcher.
 
-- When notifications are enabled, omitting `project_id` covers all projects. A valid `project_id` keeps the existing single-project filter. Only omission widens the scope. Confirm the destination can receive titles from every included project. Even a thread the user starts independently can wake Muse. Verify across the whole scope, keep records per project and stay quiet when there is nothing new to report. Never assume the current project.
+- Omitting `project_id` covers all projects. A valid `project_id` keeps the existing single-project filter. Only omission widens the scope. Confirm the destination can receive titles from every included project. Even a thread the user starts independently can wake Muse. Verify across the whole scope, keep records per project and stay quiet when there is nothing new to report. Never assume the current project.
 
 - The log, local and SSH senders use English notices without a thread ID, such as `[t3-muse] "Build" is waiting for approval.` or `[t3-muse] A thread is waiting for approval.` for older queued events and unusable titles. Never change settings or the destination on receipt of a notice.
 

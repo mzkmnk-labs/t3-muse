@@ -7,7 +7,7 @@ writes results to ~/t3-muse-bridge/outbox/<id>.json.
 
 Design rules:
 - No network listener. Only local inbox files can request commands.
-- Optional outbound notifications run separately, configured at startup.
+- Gadget notifications run separately using the configuration read at startup.
 - Mailbox allowlist: the built-in bridge-ping, our read-only reader
   t3r.py (schema / health / status), our task writer t3w.py
   (start / send / show / list — the only write path, run solely for

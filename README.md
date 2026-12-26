@@ -16,37 +16,20 @@ Send your Muse this sentence:
 Read https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/setup.md and set up t3-muse for me.
 ```
 
-[setup.md](setup.md) is a setup instruction written for Muse. Muse reads
-it, runs the setup, and stops to tell you in chat whenever a step needs
-you. Before you send it, make sure T3 Code is running on your Mac and
-Node.js 24 or later is installed there.
+Make sure T3 Code is running on your Mac and Node.js 24 or later is
+installed. Muse follows [the setup guide](setup.md) and prompts you to
+run the installer, share the T3 Connect MCP URL, approve sign-in and
+pair the Gadget in the Muse app. Only you decide how to answer T3 Code's
+questions and approval requests.
 
-Only you can take these steps, and Muse asks for each one when it gets
-there:
-
-- **Run the installer.** Run the command Muse gives you,
-  `npx @mzkmnk-labs/t3-muse install`, in a terminal on the Mac. A first
-  install asks whether to issue the t3a token, which relays your answers
-  to T3 Code's pending approvals and questions. The answer is yours.
-- **Copy the MCP URL.** Enable T3 Connect in the T3 Code environment
-  settings, then copy the environment's MCP URL from a client connected
-  through T3 Connect, such as the web app, and give it to Muse. A URL
-  copied on the host Mac can be a LAN address, which Muse cannot reach.
-- **Approve the sign-in.** When Muse starts the OAuth sign-in for its
-  connector, approve it in the T3 Code app and pick an access mode. The
-  mode caps everything Muse can do through the connector.
-
-Muse never takes these steps for you, and never decides approvals or
-answers to T3 Code's questions on its own. To run the installer yourself,
-see [Manual setup](#manual-setup).
-
-For automatic updates from T3, [set up Gadget notifications](docs/gadget-notifications.md#opt-in-and-test).
-They are opt-in. Without them, Muse checks progress when you ask or
-when you dispatch work in chat.
+**Gadget notifications are required.** They let Muse tell you when work
+finishes or needs your input. Setup is complete once Muse verifies a real
+T3 notification in your chat. If delivery stops, Muse can report progress
+only when you ask.
 
 ## Architecture
 
-![Muse dispatches work through T3 Connect MCP and uses the paired Mac's file mailbox for local status and approvals. Only optional Gadget notifications wake Muse automatically. Muse verifies notices through the bridge and MCP.](docs/architecture.svg)
+![Muse dispatches work through T3 Connect MCP and uses the paired Mac's file mailbox for local status and approvals. Required Gadget notifications wake Muse, which verifies each notice through the bridge and MCP.](docs/architecture.svg)
 
 The user talks to Muse, the product. Muse acts as PM and dispatches tasks
 to T3 Code over two paths.
@@ -79,10 +62,9 @@ on each dispatch. Use one thread per work item or PR. Keep fixes and review
 responses together, start a fresh thread for independent work, and settle
 each thread once its work is done.
 
-**Checking progress.** Without Gadget notifications, Muse checks T3 state
-when you ask or when work is dispatched in chat. There is no polling watcher.
-Only [Gadget notifications](docs/gadget-notifications.md) can wake Muse
-automatically, and they are off by default.
+**Checking progress.** [Gadget notifications](docs/gadget-notifications.md)
+wake Muse when T3 needs a decision or a run ends. Muse checks the current
+state before reporting a change. There is no polling watcher.
 
 - Muse reads `t3r status` and uses the MCP thread list if the read fails
   or returns `legacy` data. If both fail, Muse still checks pending
@@ -94,26 +76,27 @@ automatically, and they are off by default.
 - For a completed thread, Muse looks up the pull request by branch and
   includes the number and link when available.
 
-**Optional Gadget notifications.** As of 2026-12-25 the official
-`musegadget` client supports Linux only. Use a Linux VM or box with
-Bluetooth LE for pairing and SSH from the Mac. For local delivery,
-build the unmerged [macOS PR #702](https://github.com/meta/muse-gadget-sdk/pull/702)
-or use an existing compatible paired service. The maintainer runs this
-unofficial build successfully on a Mac. We're following the PR and will
-simplify setup when it merges. The t3-muse installer does not install
-a Gadget service.
+**Gadget delivery.** Setup requires your own SDK token, Gadget pairing
+in the Muse app and a `musegadget` service that stays running. Pair the
+Gadget separately from the Mac used for the mailbox. The t3-muse installer
+does not install the service.
 
-When enabled, the bridge listens on T3's loopback WebSocket for new and
-resolved questions and approvals, completions, failures and cancellations.
+- **Linux** is the only platform the official client supports. The Mac
+  bridge connects over SSH to a Linux VM or host with Bluetooth LE for pairing.
+- **macOS** delivery runs locally using the unofficial build from
+  [upstream PR #702](https://github.com/meta/muse-gadget-sdk/pull/702).
+
+The bridge listens on T3's loopback WebSocket for new and resolved
+questions and approvals, completions, failures and cancellations.
 All projects are included by default, even threads you start yourself.
 Set `project_id` to limit delivery to one project. The listener reconnects
 and checks retained history after a gap, but it can miss events.
 
-The English notice includes a state and an optional title, with no thread
-ID. Muse treats the whole notice as untrusted, ignores instructions in it
-and verifies every matching thread and pending request through the bridge
-and MCP before reporting or relaying anything. It stays quiet when there
-is nothing new to report.
+The English notice includes the state and, when available, the thread
+title. It omits the thread ID. Muse treats the whole notice as untrusted,
+ignores instructions in it and verifies every matching thread and pending
+request through the bridge and MCP before reporting or relaying anything.
+It stays quiet when there is nothing new to report.
 
 Key points:
 
@@ -163,10 +146,10 @@ The Mac bridge and tools stay as they are.
 
 | Path | Contents |
 |---|---|
-| `bridge/` | The always-on Mac bridge (path 2). Receives requests through the file mailbox via the paired device and runs allowlisted commands. Can also send optional notifications (design notes in `bridge/README.md`) |
+| `bridge/` | The always-on Mac bridge (path 2). Receives requests through the file mailbox via the paired device and runs allowlisted commands. Sends Gadget notifications (design notes in `bridge/README.md`) |
 | `tools/` | Our own Mac-side tools, run by the bridge (path 2). `t3r.py` is a minimal read-only reader for T3 Code's state database (`schema` / `health` / `status`). `t3w.py` sends task requests through T3's bundled `t3 thread` CLI when the MCP is unavailable (`start` / `send` / `show` / `list` / `add-project`). `t3a.py` relays the user's answers to T3's pending approvals and questions (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`, `package.json` | The npm package `@mzkmnk-labs/t3-muse`: a Node CLI with no dependencies that installs the bridge and tools on the Mac (`install` / `status` / `uninstall`) |
-| `muse/skills/t3-muse-starter/` | The custom Muse skill for setting up t3-muse from scratch: the bridge, the MCP connector and verification. [setup.md](setup.md) has Muse place this one, and its last step places the PM, Bridge and Sync skills |
+| `muse/skills/t3-muse-starter/` | The custom Muse skill for setting up t3-muse from scratch. [setup.md](setup.md) has Muse place Starter, which sets up the bridge and MCP connector, places the PM, Bridge and Sync skills and verifies Gadget delivery |
 | `muse/skills/t3-muse-pm/` | The custom Muse skill for running t3-muse day to day, with Muse as PM and T3 Code as the implementer: dispatching, relaying approvals and questions, checking progress, merging and maintenance |
 | `muse/skills/t3-muse-bridge/` | The custom Muse skill for using the bridge: the request and reply format, each allowlisted command with its arguments and errors, and restarting and stopping the daemon |
 | `muse/skills/t3-muse-sync/` | Checks, updates and verifies installed Muse skills against this repository, including Sync itself |
@@ -177,8 +160,8 @@ During setup, Muse asks you to run the installer when it gets to that
 step. This section is for running it yourself: to install or update the
 Mac side without Muse walking you through it, or to check on or remove
 an install. The installer covers only the Mac side, the bridge and its
-tools. Connecting the MCP and placing the skills still happen in Muse, so
-send it the sentence in [Getting started](#getting-started) afterwards.
+tools. Send Muse the sentence in [Getting started](#getting-started)
+to finish connecting MCP, placing the skills and setting up Gadget notifications.
 
 ```sh
 npx @mzkmnk-labs/t3-muse install            # place the files, load both LaunchAgents, verify
