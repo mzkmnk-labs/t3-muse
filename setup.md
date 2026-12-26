@@ -75,10 +75,19 @@ do, then wait for them.
   the user to approve it in the T3 Code app and pick an access mode. Tell
   them the mode caps everything you can do through the connector, so it
   has to allow the thread launches the setup will run.
+- **Pair the Gadget.** Guide the user through entering their own SDK
+  token at the SDK installer's hidden prompt and approving the Gadget
+  in the Muse phone app. Never ask them to send you the token.
 
 Never take these steps for the user, and never decide approvals or
-answers to T3 Code's questions yourself. The bridge route for the token
-is the one step you may run, and only on the user's yes in chat.
+answers to T3 Code's questions yourself. You may issue the separate t3a
+token through the bridge only with the user's explicit consent in chat.
+
+### 4. Verify Gadget notifications
+
+After checking the bridge and MCP and placing the skills, follow
+[Set up Gadget notifications](#set-up-gadget-notifications) below.
+Gadget pairing and live delivery are required to complete setup.
 
 ## Done when
 
@@ -88,8 +97,13 @@ is the one step you may run, and only on the user's yes in chat.
 - A read through the MCP, such as listing projects, succeeds.
 - Starter has placed `t3-muse-pm`, `t3-muse-bridge` and `t3-muse-sync`
   beside `t3-muse-starter` and verified all four skills by SHA-256.
+- The Gadget is paired and `musegadget` stays running. A real `[t3-muse]`
+  notice from a new T3 thread reaches the intended chat and you verify
+  the change through the bridge and MCP.
 
-Report the results to the user.
+Report the results. If pairing or delivery fails, identify the unfinished
+step and leave setup incomplete. Until delivery works, Muse can report
+progress only when the user asks. There is no polling watcher.
 
 ## Dispatch preferences
 
@@ -99,16 +113,14 @@ implementation, quick tasks and review/audit. Offer live choices from
 If deferred, PM asks before the first dispatch. PM checks the selection
 each time, asks about unavailable choices and keeps one thread per work item or PR.
 
-## Optional Gadget notifications
+## Set up Gadget notifications
 
-Without Gadget notifications, Muse checks T3 state when the user asks or
-when work is dispatched in chat. There is no polling watcher. Only Gadget
-notifications wake Muse automatically. They are off by default. After
-standard verification, explain this choice and continue only if the user
-opts in. Use the [detailed Gadget guide](docs/gadget-notifications.md#opt-in-and-test)
-for troubleshooting and settings. Before installing the SDK, check that the
-Mac has matching `bridge.py`, `notify.py` and `t3a.py` with notification
-support and that `t3a pending` succeeds.
+Gadget notifications wake Muse when T3 needs input or a run ends. The
+t3-muse installer does not install the SDK or create `notify.json`.
+Before installing the SDK, check that the Mac has matching `bridge.py`,
+`notify.py` and `t3a.py` with notification support and that `t3a pending`
+succeeds. See the [Gadget guide](docs/gadget-notifications.md#setup-and-verification)
+for settings and troubleshooting.
 
 As of 2026-12-25, the official [`musegadget` client](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md)
 supports Linux only. [Upstream PR #702, “linux: add macOS support (CoreBluetooth pairing and LaunchAgent)”](https://github.com/meta/muse-gadget-sdk/pull/702)

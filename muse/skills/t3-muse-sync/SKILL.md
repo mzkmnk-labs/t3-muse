@@ -33,7 +33,7 @@ Summarize the proposed changes per skill in chat before writing. For local edits
 
 If a skill or required file is missing, add it only if requested. This also covers older installations without Sync. For a check only, go straight to the report and mark proposed changes as **needs user decision**.
 
-When an update changes how Muse checks progress, explain the impact in the summary. Without Gadget notifications, Muse checks T3 state when the user asks or when work is dispatched in chat. There is no polling watcher. Only opt-in Gadget notifications wake Muse automatically. Sync leaves notification settings and project records untouched.
+When an update changes how Muse checks progress, explain the impact in the summary. Gadget notifications are required. If delivery is unavailable, Muse can report progress only when asked. There is no polling watcher. If setup is incomplete, point the user to T3 Muse Starter. Sync leaves notification settings and project records untouched.
 
 ## Update and verify
 
