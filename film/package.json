@@ -1,0 +1,14 @@
+{
+  "name": "t3-muse-launch",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "render": "node render.mjs && node render.mjs --tall",
+    "covers": "node render.mjs --cover && node render.mjs --tall --cover",
+    "verify": "node verify.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1"
+  }
+}
