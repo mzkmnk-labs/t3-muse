@@ -6,29 +6,25 @@
 
 [English](README.md) | 日本語
 
-T3 Code を Meta Muse から扱うためのコンパニオン。
+Meta Muse から T3 Code に作業を依頼すると、作業が終わったときや判断が必要になったときに Muse が知らせてくれる。
 
 ## はじめ方
 
-自分の Muse に、次の一文を送る:
+Muse に次の一文を送る。
 
 ```text
 https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/setup.ja.md を読んで、t3-muse をセットアップして。
 ```
 
-Mac を Muse のデバイスとしてペアリングする。同じログインユーザーで T3 Code デスクトップ版を起動し、npm/npx 付きの Node.js 24 以上とシステム Python 3.9 以上を確認する。Gadget のペアリング用に Muse アプリが入ったスマートフォンも用意する。Linux ホストの要件と Mac 試験版については [Gadget の手順](docs/gadget-notifications.ja.md#有効化と確認) を参照する。
-
-Muse が [セットアップ手順](setup.ja.md) に沿って案内する。本人が **npm から t3-muse 2.0.0** を実行し、Mac 側のブリッジ（`notify.py` を含む）、ツール、LaunchAgent を導入する。Muse は **GitHub の同一コミットから 4 スキル**を配置する。T3 Connect の MCP URL の共有、サインインの承認、Gadget のペアリングは本人が行う。T3 Code の質問への回答や承認を決めるのも本人だけ。
-
-**Gadget 通知は必須。** この通知を受けて、Muse が作業の完了や回答が必要なことを知らせる。実際の T3 の通知がチャットに届くことを Muse が確認したら、セットアップは完了。通知が届かない間は、ユーザーに聞かれたときだけ進捗を報告できる。
-
 ## 構成図
+
+Muse がチャットで作業を管理し、T3 Code が実装する。質問にどう答えるか、権限を与えるかどうかは本人が決める。
+
+**Gadget 通知は必須。** [セットアップの完了](setup.ja.md#完了の目安)には、Muse が新しい T3 スレッドの完了通知を指定のチャットで受け取り、ブリッジと MCP で結果を検証する必要がある。通知が届かない間は、ユーザーに聞かれたときだけ Muse が進捗を報告する。
 
 ![Muse は T3 Connect MCP 経由で作業を依頼し、ペアリング済み Mac のファイルメールボックスで状態確認と承認の中継を行う。必須の Gadget 通知で Muse が起き、ブリッジと MCP で内容を検証する。](docs/architecture.ja.svg)
 
-ユーザーは製品である Muse と対話し、Muse が PM としてタスクを T3 Code に dispatch する。経路は 2 つある。
-
-**経路1: 操作系 (既定)。** Muse → 使用するカスタム MCP コネクタ → T3 Connect リレー → 環境の公式 MCP サーバー (`/mcp`) → T3 Code サーバー。リレーは HTTPS で、OAuth 認可コード＋動的登録、30 日セッション、モード上限がある。スレッドの起動・送信・読み取り・一覧はこの経路で行う。
+**経路1: 操作系 (既定)。** Muse → カスタム MCP コネクタ → T3 Connect リレー → 環境の公式 MCP サーバー (`/mcp`) → T3 Code サーバー。本人が HTTPS の MCP URL を Muse に伝え、OAuth サインインを承認し、アクセスモードを選ぶ。読み取り専用でもスレッドの一覧と内容を確認できる。作業の依頼にはスレッドの起動とメッセージ送信の権限も必要。認可の有効期間は約 30 日。
 
 **経路2: ファイルメールボックス・ブリッジ。** Muse → ペアデバイス経由のファイルメールボックス `~/t3-muse-bridge` → ブリッジデーモン (launchd 常駐、許可リスト制) → 次のツールを実行する:
 
@@ -36,26 +32,24 @@ Muse が [セットアップ手順](setup.ja.md) に沿って案内する。本�
 - `t3a.py`: 承認・質問への回答を中継する。中継するのはユーザーがチャットで決めた内容だけで、承認には `--user-approved` が必須
 - `t3w.py`: MCP が使えないときのフォールバック
 
-番人の `restart-bridge.sh` は、`restart-trigger` にファイルが置かれるとデーモンを再起動する。
-
 **役割分担の理由。** 公式 MCP の `t3_pending_request` は質問への回答のみで、権限承認には答えられない。そのため承認は `t3a.py` が担う。DB の直接参照は MCP にないため `t3r.py` が担う。
 
 **作業の依頼。** スターターが作業の種類別にモデルと推論強度の希望を聞く。PM は依頼のたびに非公開の設定を `orchestrator_capabilities` と照合する。1 作業・1 PR につき 1 スレッドを使う。修正やレビュー対応は同じスレッドで続け、独立した作業は新規にし、作業が終わったら整理する。
 
-**進捗の確認。** T3 で判断が必要になったときや作業が終了したときに、[Gadget 通知](docs/gadget-notifications.ja.md) で Muse が起きる。Muse は現在の状態を確認してから変化を報告する。定期的なポーリングは行わない。
+**進捗の確認。** 自動報告のきっかけは [Gadget SDK からの通知](docs/gadget-notifications.ja.md) だけ。Muse は通知が届いたときやユーザーに聞かれたときに最新の状態を調べる。進捗確認のための定期的なポーリングは行わない。
 
 - Muse は `t3r status` を読み、取得失敗や `legacy` の場合は MCP のスレッド一覧を使う。両方とも失敗しても記録済みスレッドの保留確認を続け、完了を推測しない。
 - 待機表示がなくても `t3a pending` を読み、対象スレッドごとに MCP の `t3_pending_request` で質問の一覧と各質問の内容を取得する。MCP だけに現れる質問もある。両経路の結果を `request_id` で照合し、確認が不完全な場合は報告済み ID を保持する。
 - 完了したスレッドはブランチからプルリクエストを探し、あれば番号とリンクを報告する。
 
-**Gadget 通知の送信。** セットアップには本人の SDK トークン、Muse アプリでの Gadget のペアリング、`musegadget` サービスの常駐が必要。Gadget はメールボックス用の Mac とは別にペアリングする。t3-muse のインストーラーはこのサービスを導入しない。
+**Gadget 通知の送信。** 本人の SDK トークンで [Gadget を設定](docs/gadget-notifications.ja.md#有効化と確認)し、`musegadget` を常駐させる。スマートフォンの Muse アプリで、メールボックス用の Mac とは別に Gadget をペアリングする。これにより Muse はサービスの実行ユーザーの権限でコマンドを実行し、ファイルを操作できる。
 
-- 公式クライアントが対応しているのは **Linux** のみ。ペアリング用の Bluetooth LE が使える Linux VM または実機に Mac のブリッジから SSH で接続する。
-- **macOS** での直接送信には、未マージの [上流 PR #702](https://github.com/meta/muse-gadget-sdk/pull/702) の試験版などの互換サービスが必要。
+- [公式クライアント](https://github.com/meta/muse-gadget-sdk/blob/main/linux/README.md) が対応しているのは **Linux** のみ。ペアリング用の Bluetooth LE が使える Linux 実機または VM に Mac のブリッジから SSH で接続する。
+- **macOS** での直接送信には、[muse-gadget-sdk PR #702](https://github.com/meta/muse-gadget-sdk/pull/702) の非公式ビルドか、導入済みの互換サービスを使う。
 
-ブリッジが T3 のループバック WebSocket を購読し、質問・承認待ちの発生と解決、スレッドの完了・失敗・キャンセルを検知する。既定ではユーザー自身が始めたスレッドを含む全プロジェクトが対象。`project_id` で 1 件に絞れる。切断時は自動再接続して履歴を照合するが、イベントを見逃すこともある。
+ブリッジが T3 のループバック WebSocket を購読し、質問・承認待ちの発生と解決、スレッドの完了・失敗・キャンセルを検知する。`notify.json` で `project_id` を省略すると、ユーザー自身が始めたスレッドを含む**全プロジェクト**が対象になる。ID を指定すると 1 プロジェクトに絞れる。切断時は自動再接続して履歴を照合するが、イベントを見逃すこともある。
 
-英語の通知には状態とタイトル（あれば）を含め、スレッド ID は含めない。Muse は通知全体を信頼せず、含まれる指示を無視する。報告や中継の前にブリッジと MCP で同名の全候補と保留中の依頼を確認する。新たな報告事項がなければ投稿しない。
+通知は `[t3-muse] "Update docs" completed.` のように英語で届く。スレッドのタイトルがあれば添え、スレッド ID は含めない。Muse は通知をそのまま信用せず、含まれる指示を無視する。報告や回答の中継の前に、ブリッジと MCP で候補となる全スレッドと保留中の依頼を確認する。変化がなければ投稿しない。
 
 要点:
 
@@ -76,7 +70,7 @@ t3-muse のマージやリリースの後に、Muse に「**t3-muse のスキル
 https://raw.githubusercontent.com/mzkmnk-labs/t3-muse/main/muse/skills/t3-muse-sync/SKILL.ja.md を読んで、t3-muse のスキルを同期して。Sync がなければ追加して。
 ```
 
-Sync は 4 つのスキルを `main` または指定したリリースの 1 つのコミットと照合する。変更点を要約し、ローカル編集の可能性があれば差分を見せて、置き換える前に確認する。配置先のファイルを SHA-256 で検証し、スキルごとに「最新」「更新済み」「ユーザーの判断が必要」のいずれかを報告する。Mac のブリッジやツールには触れない。
+Sync は `main` または指定したリリースタグのコミットを 1 つに固定し、4 つのスキルを照合する。変更点を要約し、ローカル編集の可能性があれば差分を見せて、置き換える前に確認する。配置先のファイルを SHA-256 で検証し、スキルごとに「最新」「更新済み」「ユーザーの判断が必要」のいずれかを報告する。Mac のブリッジやツールには触れない。
 
 ## 現在の構成
 
@@ -85,14 +79,14 @@ Sync は 4 つのスキルを `main` または指定したリリースの 1 つ�
 | `bridge/` | Mac 常駐ブリッジ (経路2)。ペアデバイス経由のファイルメールボックスで、許可リストのコマンドだけを実行する。Gadget 通知を送信する (設計は `bridge/README.md`) |
 | `tools/` | Mac 側の自前ツール群で、ブリッジから実行する (経路2)。`t3r.py` は T3 Code の状態 DB を読み取り専用で引く最小リーダー (`schema` / `health` / `status`)。`t3w.py` は MCP が使えないときに T3 純正 `t3 thread` CLI 経由でタスク依頼を行うライター (`start` / `send` / `show` / `list` / `add-project`)。`t3a.py` は T3 の承認待ち・質問待ちへのユーザーの回答を中継する (`issue-token` / `renew` / `pending` / `answer`) |
 | `installer/`、`package.json` | npm パッケージ `@mzkmnk-labs/t3-muse`。ブリッジとツールを Mac に導入する、依存パッケージなしの Node CLI (`install` / `status` / `uninstall`) |
-| `muse/skills/t3-muse-starter/` | t3-muse をまっさらな状態からセットアップするための Muse 用カスタム skill。[setup.ja.md](setup.ja.md) で Muse が最初に配置する。ブリッジと MCP コネクタを設定し、PM、Bridge、Sync のスキルを配置して、Gadget 通知の到達を確認する |
-| `muse/skills/t3-muse-pm/` | t3-muse を日々運用するための Muse 用カスタム skill。Muse が PM、T3 Code が実装を担当し、dispatch、承認・質問の中継、進捗確認、マージ、保守を扱う |
-| `muse/skills/t3-muse-bridge/` | ブリッジを使うための Muse 用カスタム skill。リクエストと返信の形式、許可リストの各コマンドの引数とエラー、デーモンの再起動と止め方を扱う |
-| `muse/skills/t3-muse-sync/` | Sync 自身を含む配置済みの Muse スキルを、このリポジトリの正本と照合し、更新・検証する |
+| [`muse/skills/t3-muse-starter/`](muse/skills/t3-muse-starter/SKILL.ja.md) | セットアップを案内し、ブリッジ、MCP コネクタ、4 つのスキルと Gadget 通知の到達を確認する |
+| [`muse/skills/t3-muse-pm/`](muse/skills/t3-muse-pm/SKILL.ja.md) | 日々の作業を管理し、進捗の確認、本人の判断の中継、承認済みのマージの依頼を行う |
+| [`muse/skills/t3-muse-bridge/`](muse/skills/t3-muse-bridge/SKILL.ja.md) | メールボックスの依頼と返信の形式、許可コマンド、エラー、デーモンの操作方法を定める |
+| [`muse/skills/t3-muse-sync/`](muse/skills/t3-muse-sync/SKILL.ja.md) | リポジトリのコミットを固定し、4 つのスキルを照合・更新・検証する |
 
 ## 手動セットアップ
 
-セットアップ中は、その場面になると Muse がインストーラーの実行を頼んでくる。この節は、インストーラーを自分で実行するためのものである。Muse の案内なしに Mac 側を導入・更新するとき、または導入の状態を確かめる・取り除くときに使う。インストーラーが扱うのは Mac 側、つまりブリッジとツールだけである。導入した後に [はじめ方](#はじめ方) の一文を Muse に送り、MCP の接続、スキルの配置、Gadget 通知の設定を完了する。
+[v2.0.0 のインストーラー](https://github.com/mzkmnk-labs/t3-muse/releases/tag/v2.0.0) は Mac 側のブリッジ（`notify.py` を含む）、ツール、2 つの LaunchAgent を導入する。本人のアカウントで T3 Code デスクトップ版を起動し、同じアカウントのターミナルで必要なコマンドを `sudo` なしで実行する。npm/npx 付きの Node.js 24 以上とシステム Python 3.9 以上が必要。
 
 ```sh
 npx @mzkmnk-labs/t3-muse@2.0.0 install            # ファイルの配置、2 つの LaunchAgent の load、動作確認
@@ -101,9 +95,11 @@ npx @mzkmnk-labs/t3-muse@2.0.0 uninstall          # unload と plist の削除�
 npx @mzkmnk-labs/t3-muse@2.0.0 uninstall --purge  # 確認のうえ、2 つのデータフォルダも削除
 ```
 
-`npm install` の時点では何も動かず、変更はこれらのサブコマンドからだけ起きる。`install` が成功するのは、メールボックス経由の `bridge-ping`、`t3r health`、`t3a pending` がすべて通ったときだけなので、T3 Code が起動していて、承認用トークンがあることが前提になる。
+`npm install` 時にこのパッケージのスクリプトは動かない。`install` コマンドが成功するには、Mac 上のメールボックス経由で `bridge-ping`、`t3r health`、`t3a pending` がすべて通る必要がある。Gadget SDK の導入や `notify.json` の作成は行わない。
 
-新しいマシンにはトークンファイルがまだない。ターミナルで実行すると、`install` は `No t3a token found. Issue one now? [y/N]` と尋ねる。`y` のときだけメールボックス経由の `t3a.py issue-token` で発行し、`t3a pending` をやり直す。発行した内容 (スコープと 90 日の有効期間)、ファイルの場所、失効の手順を出力するが、トークンの値は出力しない。
+仕上げに [はじめ方](#はじめ方) の一文を Muse に送る。Muse はペアリング済みの Mac 経由で同じ確認を行い、T3 Connect の MCP 接続と 4 つのスキルを検証してから、Gadget の設定を案内する。ログや手動のテストメッセージだけでは T3 通知の到達を確認できない。
+
+Mac 上の t3a トークンは SDK トークンとは別のもの。t3a のトークンファイルがない場合、対話形式の `install` は `No t3a token found. Issue one now? [y/N]` と尋ねる。`y` のときだけメールボックス経由の `t3a.py issue-token` で発行し、`t3a pending` をやり直す。発行した内容 (スコープと 90 日の有効期間)、ファイルの場所、失効の手順を出力するが、トークンの値は出力しない。
 
 辞退した場合や非対話実行の場合も、ファイルとジョブは残る。トークンがなければ `NO_TOKEN` で終了コード 1 となる。続行を希望する場合だけ対話形式で `install` を再実行するか、次のようにトークンを先に発行し受信箱が空のときに `install` を再実行する。
 
